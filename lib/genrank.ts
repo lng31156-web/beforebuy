@@ -1,0 +1,1572 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { formatEditionDate } from './theme';
+import type {
+  AIModelId,
+  CitationDomain,
+  CompetitorAnswer,
+  GenRankData,
+  ModelRanking,
+} from './types';
+
+/**
+ * GenRank.com API v2 (v2.13.1) 공식 응답 인터페이스
+ * 문서: https://www.genrank.com/api/v2/docs.md
+ */
+interface GenRankCategoryItem {
+  key: string;
+  name_ko: string;
+  name_en: string;
+  name_ja?: string | null;
+  level: number;
+  geo_mode: 'city' | 'metro' | 'country';
+  parent_key?: string | null;
+  questions: number;
+  regional_questions?: number;
+  brands: number;
+  leaders?: Array<{
+    id: string;
+    slug: string;
+    name: string;
+    score: number;
+  }>;
+  match?: {
+    kind: 'exact' | 'name' | 'question';
+    score: number;
+  };
+}
+
+interface GenRankEntitySearchItem {
+  id: string;
+  slug: string;
+  name: string;
+  type?: string;
+  aliases?: string[];
+  website?: string | null;
+  categories?: Array<{
+    key: string;
+    name_ko: string;
+    name_en: string;
+    level: number;
+  }>;
+  score_summary?: {
+    inclusion_rate_4w?: number;
+    trials_4w?: number;
+    mentions_4w?: number;
+    questions?: number;
+  };
+  match?: {
+    kind: string;
+    score: number;
+  };
+}
+
+interface GenRankMatrixResponse {
+  meta?: {
+    methodology_version?: string;
+    week_start?: string | null;
+    generated_at?: string;
+  };
+  category: {
+    key: string;
+    name_ko: string;
+    name_en: string;
+  };
+  window?: {
+    from_week?: string;
+    to_week?: string;
+  };
+  surfaces: Array<{
+    model_id: string;
+    name: string;
+    role: 'scored' | 'observed';
+    weight: number;
+  }>;
+  rows: Array<{
+    id: string;
+    slug: string;
+    name: string;
+    rank: number | null;
+    pinned?: boolean;
+    cells: Array<{
+      model_id: string;
+      trials: number;
+      mentions: number;
+    }>;
+    total: {
+      trials: number;
+      mentions: number;
+    };
+  }>;
+}
+
+interface GenRankCitationsResponse {
+  meta?: {
+    methodology_version?: string;
+  };
+  week_start?: string | null;
+  answers?: Array<{
+    model_id: string;
+    asked: number;
+    answers: number;
+    cited_answers: number;
+  }>;
+  domains: Array<{
+    domain: string;
+    type?: string | null;
+    responses: number;
+    questions: number;
+    models: number;
+    by_model?: Array<{
+      model_id: string;
+      responses: number;
+      questions: number;
+      answers: number;
+    }>;
+    urls?: Array<{
+      url: string;
+      title?: string | null;
+      responses: number;
+    }>;
+  }>;
+}
+
+interface GenRankQuestionsResponse {
+  questions: Array<{
+    id: string;
+    slug: string;
+    text: string;
+    intent?: string | null;
+    status: 'active' | 'retired';
+  }>;
+}
+
+interface GenRankQuestionResultsResponse {
+  week_start?: string;
+  methodology_version?: string;
+  question: {
+    slug: string;
+    text: string;
+  };
+  responses: Array<{
+    model_id: string;
+    response_text?: string | null;
+    status: 'ok' | 'empty' | 'failed';
+    entities?: Array<{
+      id: string;
+      slug: string;
+      name: string;
+      rank: number;
+    }>;
+    citations?: Array<{
+      url: string;
+      domain: string;
+      title?: string | null;
+      type?: string | null;
+    }>;
+  }>;
+}
+
+interface GenRankEntityGraphResponse {
+  sources?: Array<{
+    domain: string;
+    type?: string | null;
+    answers: number;
+    questions: number;
+    surfaces: number;
+  }>;
+}
+
+const DEFAULT_BASE_URL = 'https://www.genrank.com/api/v2';
+const GENRANK_CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6시간 (주간 갱신 인덱스 보호)
+
+const MODEL_LABELS: Record<AIModelId, string> = {
+  chatgpt: 'ChatGPT',
+  naver_ai_briefing: '네이버 AI 브리핑',
+  claude: 'Claude',
+  gemini: 'Gemini',
+  google_ai_overview: '구글 AI 개요',
+  naver_ai_tab: '네이버 AI탭',
+};
+
+const SOURCE_TYPE_LABELS: Record<string, string> = {
+  portal: '포털·블로그',
+  social: '소셜·영상',
+  community: '커뮤니티',
+  directory: '리뷰·디렉터리',
+  shopping: '쇼핑·커머스',
+  media: '언론·매체',
+  reference: '백과·레퍼런스',
+  public: '공공·기관',
+  other: '일반 웹',
+};
+
+declare global {
+  var __genRankApiV2Cache: Map<string, { data: GenRankData; expiresAt: number }> | undefined;
+  var __genRankSnapshotsLoaded: Record<string, GenRankData> | null | undefined;
+}
+
+function getApiCache(): Map<string, { data: GenRankData; expiresAt: number }> {
+  if (!globalThis.__genRankApiV2Cache) {
+    globalThis.__genRankApiV2Cache = new Map();
+  }
+  return globalThis.__genRankApiV2Cache;
+}
+
+function mapGenRankSurface(
+  rawModelId: string,
+  rawName?: string
+): { modelId: AIModelId; modelName: string } {
+  const id = (rawModelId || '').toLowerCase();
+  const name = (rawName || '').toLowerCase();
+
+  if (id.includes('openai/') || id.includes('gpt')) {
+    return { modelId: 'chatgpt', modelName: MODEL_LABELS.chatgpt };
+  }
+  if (id.includes('naver-ai-overview') || name.includes('briefing')) {
+    return { modelId: 'naver_ai_briefing', modelName: MODEL_LABELS.naver_ai_briefing };
+  }
+  if (id.includes('anthropic/') || id.includes('claude')) {
+    return { modelId: 'claude', modelName: MODEL_LABELS.claude };
+  }
+  if (id.includes('google-ai-overview') || name.includes('overview')) {
+    return { modelId: 'google_ai_overview', modelName: MODEL_LABELS.google_ai_overview };
+  }
+  if (id.includes('naver-ai-mode') || name.includes('ai tab')) {
+    return { modelId: 'naver_ai_tab', modelName: MODEL_LABELS.naver_ai_tab };
+  }
+  return { modelId: 'gemini', modelName: MODEL_LABELS.gemini };
+}
+
+function mapSourceTypeKo(type?: string | null): string {
+  if (!type) return '일반 웹';
+  return SOURCE_TYPE_LABELS[type.toLowerCase()] || '일반 웹';
+}
+
+function normalizeForCompare(text: string): string {
+  return (text || '').replace(/\s+/g, '').toLowerCase();
+}
+
+function tokenizeQuery(text: string): string[] {
+  return (text || '')
+    .split(/[\s,·/()+]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2);
+}
+
+async function genRankGet<T>(
+  path: string,
+  apiKey: string,
+  baseUrl: string
+): Promise<T> {
+  const url = `${baseUrl}${path}`;
+  const res = await fetch(url, {
+    method: 'GET',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(15000),
+    cache: 'no-store',
+  });
+
+  if (!res.ok) {
+    let errBody: { error?: string; code?: string; retry_after_seconds?: number } = {};
+    try {
+      errBody = (await res.json()) as typeof errBody;
+    } catch {
+      // ignore non-JSON error body
+    }
+
+    if (res.status === 429) {
+      const wait = errBody.retry_after_seconds ? ` (${errBody.retry_after_seconds}초 후 재시도)` : '';
+      const kind = errBody.code === 'QUOTA_EXCEEDED' ? '일일/월간 호출 한도 초과' : '분당 요청 한도 초과';
+      throw new Error(`GenRank.com API v2 ${kind}${wait}: ${errBody.error || res.statusText}`);
+    }
+    if (res.status === 401) {
+      throw new Error('GenRank.com API v2 인증 실패(401): API 키가 유효하지 않거나 만료되었습니다.');
+    }
+    if (res.status === 403) {
+      throw new Error('GenRank.com API v2 접근 거부(403): 호출 권한이 없는 엔드포인트입니다.');
+    }
+    if (res.status === 404) {
+      throw new Error(`GenRank.com API v2 항목 없음(404): ${errBody.error || path}`);
+    }
+    throw new Error(
+      `GenRank.com API v2 호출 실패 (${res.status}): ${errBody.error || res.statusText}`
+    );
+  }
+
+  return (await res.json()) as T;
+}
+
+function cleanAnswerExcerpt(raw: string, maxLen = 280): string {
+  const stripped = (raw || '')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/^#{1,6}\s*/gm, '')
+    .replace(/\*\*/g, '')
+    .replace(/\|[-:\s|]+\|/g, ' ')
+    .replace(/---+/g, ' ')
+    .replace(/\[\d+(?:,\s*\d+)*\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  if (stripped.length <= maxLen) return stripped;
+  return `${stripped.slice(0, maxLen).trim()}…`;
+}
+
+const CURATED_FEATURE_TERMS = [
+  '약산성',
+  '저자극',
+  '탈모 증상 완화',
+  '두피 장벽',
+  '두피 강화',
+  '식약처',
+  '카페인',
+  '맥주효모',
+  '바이오틴',
+  '나이아신아마이드',
+  '덱스판테놀',
+  '살리실릭애씨드',
+  '쿨링',
+  '볼륨',
+  '민감성 두피',
+  '지성 두피',
+  '인체 적용 시험',
+  '올인원',
+  '고온 스팀',
+  '물걸레',
+  '흡입력',
+  '온수 세척',
+  '자동 건조',
+  '열풍 건조',
+  '모서리 청소',
+  '장애물 회피',
+  '자동 먼지 비움',
+  '직영 AS',
+  'Knox 보안',
+  '반려동물',
+  '라거',
+  '밀맥주',
+  '맥아',
+  '덴마크 맥아',
+  '청량감',
+  '탄산감',
+  '부드러운 목넘김',
+  '더블 숙성',
+  '무알코올',
+  '편의점 맥주',
+  '안주 페어링',
+  '금리',
+  '파킹통장',
+  '수수료 면제',
+  '비대면',
+  '모바일 앱',
+  '체크카드',
+  '적금',
+  '예금',
+  '신용대출',
+  '환전',
+  '연회비',
+];
+
+const HEADING_NOISE_RE =
+  /^(특징|추천|추천\s*(이유|대상|포인트|모델|제품|기준|조합|팁)|장점|단점|참고|참고할\s*점|비교|정리|요약|결론|주의|주의할\s*점|선택\s*기준|고르는\s*법|성분으로\s*고르기|핵심|가격대|저가형|중가형|고가형|앱이나\s*매장|팁|사용법|종합|총평|안주\s*상품|대용량\s*스낵|분류|구분|체크|문의|공식몰|예산|조건|출고가)/i;
+
+const SENTENCE_END_RE = /(요|다|면|세요|습니다|해요|좋아요|있어요|돼요|추천합니다|됩니다)\.?$/;
+
+function isCleanKeyword(raw: string, fallbackBrand: string): boolean {
+  const s = raw.trim();
+  if (s.length < 2 || s.length > 18) return false;
+  if (s === fallbackBrand || s.toLowerCase() === fallbackBrand.toLowerCase()) return false;
+  if (/[|<>{}`]/.test(s)) return false;
+  if (/http|www\.|genrank\.com/i.test(s)) return false;
+  if (/^[\d\s.,:;'"-]+$/.test(s)) return false;
+  if (/^0\d/.test(s)) return false; // 잘린 연도(024년, 026년) 차단
+  if (HEADING_NOISE_RE.test(s)) return false;
+  if (SENTENCE_END_RE.test(s)) return false;
+  return true;
+}
+
+function extractWinningKeywords(
+  rawText: string,
+  citations: Array<{ domain: string; title?: string | null }>,
+  fallbackBrand: string
+): string[] {
+  const keywords = new Set<string>();
+
+  // 마크다운 표·링크·각주 제거본
+  const cleanText = (rawText || '')
+    .replace(/^\|.*\|$/gm, ' ')
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\[\d+(?:,\s*\d+)*\]/g, ' ')
+    .replace(/https?:\/\/\S+/g, ' ');
+
+  // 1) 정제된 수치/스펙 토큰 (예: 400W, pH 5.5, 100°C, 99.9%, 10,000Pa, 4주, 3종, 515ml)
+  const specMatches = cleanText.matchAll(
+    /(?<!\d)(?:pH\s*\d+(?:\.\d+)?|[1-9]\d{0,2}(?:,\d{3})*(?:\.\d+)?\s*(?:W|Pa|°C|℃|%|dB|ml|mL|mg|g|L|주|종|단계|시간))(?!\d)/gi
+  );
+  for (const m of specMatches) {
+    const clean = m[0].replace(/\s+/g, ' ').trim();
+    if (isCleanKeyword(clean, fallbackBrand)) {
+      keywords.add(clean);
+      if (keywords.size >= 3) break;
+    }
+  }
+
+  // 2) 원문에 실제 포함된 도메인 핵심 기능 키워드
+  for (const term of CURATED_FEATURE_TERMS) {
+    if (cleanText.includes(term) && isCleanKeyword(term, fallbackBrand)) {
+      keywords.add(term);
+      if (keywords.size >= 5) break;
+    }
+  }
+
+  // 3) 노이즈 필터 통과한 마크다운 볼드 핵심 구절 보강
+  if (keywords.size < 5) {
+    const boldMatches = cleanText.matchAll(/\*\*([^*]{2,26})\*\*/g);
+    for (const m of boldMatches) {
+      const clean = m[1]
+        .replace(/^\d+\.\s*/, '')
+        .replace(/^['"`“”‘’]+|['"`“”‘’]+$/g, '')
+        .replace(/[:;,|]+$/g, '')
+        .replace(/^[:;,|]+/g, '')
+        .replace(/[()[\]]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (isCleanKeyword(clean, fallbackBrand) && !clean.includes('좋아한다면')) {
+        keywords.add(clean);
+        if (keywords.size >= 5) break;
+      }
+    }
+  }
+
+  // 4) 여전히 3개 미만일 경우 genrank.com을 제외한 인용 도메인 보강
+  if (keywords.size < 3) {
+    for (const c of citations) {
+      if (c.domain && !/(^|\.)genrank\.com$/i.test(c.domain)) {
+        keywords.add(c.domain);
+      }
+      if (keywords.size >= 4) break;
+    }
+  }
+
+  if (keywords.size === 0) {
+    keywords.add(`${fallbackBrand} 핵심 스펙`);
+  }
+
+  return Array.from(keywords).slice(0, 5);
+}
+
+function pickBestCategory(
+  items: GenRankCategoryItem[],
+  query: string
+): GenRankCategoryItem | null {
+  const withQuestions = items.filter((c) => c.questions > 0);
+  const pool = withQuestions.length > 0 ? withQuestions : items;
+  if (pool.length === 0) return null;
+
+  const qNorm = normalizeForCompare(query);
+  const kindRank = (kind?: string) =>
+    kind === 'exact' ? 3 : kind === 'name' ? 2 : 1;
+
+  return [...pool].sort((a, b) => {
+    const aExact =
+      normalizeForCompare(a.name_ko) === qNorm || normalizeForCompare(a.key) === qNorm
+        ? 1
+        : 0;
+    const bExact =
+      normalizeForCompare(b.name_ko) === qNorm || normalizeForCompare(b.key) === qNorm
+        ? 1
+        : 0;
+    if (aExact !== bExact) return bExact - aExact;
+
+    const kr = kindRank(b.match?.kind) - kindRank(a.match?.kind);
+    if (kr !== 0) return kr;
+
+    const sc = (b.match?.score ?? 0) - (a.match?.score ?? 0);
+    if (Math.abs(sc) > 0.001) return sc;
+
+    // 더 구체적인 하위 카테고리 우선
+    if (b.level !== a.level) return b.level - a.level;
+    return b.questions - a.questions;
+  })[0];
+}
+
+function pickBestEntity(
+  items: GenRankEntitySearchItem[],
+  brandQuery: string,
+  categoryKey: string
+): GenRankEntitySearchItem | null {
+  if (items.length === 0) return null;
+  const inCat = items.filter((e) =>
+    (e.categories ?? []).some((c) => c.key === categoryKey)
+  );
+  if (inCat.length === 0) return null;
+
+  const strippedQuery = brandQuery.replace(/\([^)]*\)/g, ' ').trim();
+  const qNorm = normalizeForCompare(strippedQuery || brandQuery);
+  return [...inCat].sort((a, b) => {
+    const aExact = normalizeForCompare(a.name) === qNorm ? 1 : 0;
+    const bExact = normalizeForCompare(b.name) === qNorm ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+
+    const aContains =
+      normalizeForCompare(a.name).includes(qNorm) ||
+      qNorm.includes(normalizeForCompare(a.name))
+        ? 1
+        : 0;
+    const bContains =
+      normalizeForCompare(b.name).includes(qNorm) ||
+      qNorm.includes(normalizeForCompare(b.name))
+        ? 1
+        : 0;
+    if (aContains !== bContains) return bContains - aContains;
+
+    const sc = (b.match?.score ?? 0) - (a.match?.score ?? 0);
+    if (Math.abs(sc) > 0.001) return sc;
+
+    return (b.score_summary?.inclusion_rate_4w ?? 0) - (a.score_summary?.inclusion_rate_4w ?? 0);
+  })[0];
+}
+
+async function searchCategoryWithFallback(
+  category: string,
+  apiKey: string,
+  baseUrl: string
+): Promise<GenRankCategoryItem | null> {
+  const tokens = tokenizeQuery(category);
+  const candidates = Array.from(
+    new Set([
+      category.trim(),
+      ...(tokens.length > 1 ? [tokens[tokens.length - 1], tokens[0]] : []),
+    ])
+  ).filter((q) => q.length >= 2);
+
+  for (const q of candidates) {
+    const res = await genRankGet<{ categories: GenRankCategoryItem[] }>(
+      `/categories?language=ko&q=${encodeURIComponent(q)}&limit=10`,
+      apiKey,
+      baseUrl
+    );
+    const picked = pickBestCategory(res.categories ?? [], q);
+    if (picked) return picked;
+  }
+  return null;
+}
+
+async function searchEntitiesWithFallback(
+  myBrand: string,
+  apiKey: string,
+  baseUrl: string
+): Promise<GenRankEntitySearchItem[]> {
+  const trimmed = myBrand.trim();
+  if (trimmed.length < 2) return [];
+
+  const withoutParens = trimmed.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();
+  const tokens = tokenizeQuery(withoutParens || trimmed);
+  const candidates = Array.from(
+    new Set([
+      withoutParens,
+      trimmed,
+      ...(tokens.length > 2 ? [`${tokens[0]} ${tokens[1]}`] : []),
+      ...(tokens.length > 1 ? [tokens[0]] : []),
+    ])
+  ).filter((q) => q.length >= 2);
+
+  for (const q of candidates) {
+    const res = await genRankGet<{ entities: GenRankEntitySearchItem[] }>(
+      `/entities/search?language=ko&q=${encodeURIComponent(q)}&limit=10`,
+      apiKey,
+      baseUrl
+    );
+    if (res.entities && res.entities.length > 0) {
+      return res.entities;
+    }
+  }
+  return [];
+}
+
+/**
+ * 실제 GenRank.com API v2 (v2.13.1) 호출 함수
+ */
+export async function fetchGenRankFromApi(
+  category: string,
+  myBrand: string
+): Promise<GenRankData> {
+  const apiKey = process.env.GENRANK_API_KEY?.trim();
+  const baseUrl = (process.env.GENRANK_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '');
+
+  if (!apiKey) {
+    throw new Error(
+      'GENRANK_API_KEY가 설정되지 않았습니다. .env.local에 GenRank.com API 키를 입력하거나 USE_MOCK_DATA=true로 전환하세요.'
+    );
+  }
+
+  const cacheKey = `${baseUrl}::${normalizeForCompare(category)}::${normalizeForCompare(myBrand)}`;
+  const cached = getApiCache().get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.data;
+  }
+
+  // 1 & 2. 카테고리 및 브랜드 병렬 검색
+  const [catSearch, entityCandidates] = await Promise.all([
+    searchCategoryWithFallback(category, apiKey, baseUrl),
+    searchEntitiesWithFallback(myBrand, apiKey, baseUrl),
+  ]);
+
+  let categoryKey = catSearch?.key;
+  let categoryNameKo = catSearch?.name_ko || category;
+
+  if (!categoryKey && entityCandidates[0]?.categories?.[0]?.key) {
+    categoryKey = entityCandidates[0].categories[0].key;
+    categoryNameKo = entityCandidates[0].categories[0].name_ko || category;
+  }
+
+  if (!categoryKey) {
+    throw new Error(`"${category}"에 해당하는 GenRank.com 카테고리를 찾지 못했습니다.`);
+  }
+
+  const matchedEntity = pickBestEntity(entityCandidates, myBrand, categoryKey);
+
+  // 3, 4, 5. 매트릭스 · 인용 출처 · 질문 목록 병렬 조회
+  const pinParam = matchedEntity ? `&pin=${encodeURIComponent(matchedEntity.id)}` : '';
+  const [matrix, citationsRes, questionsRes] = await Promise.all([
+    genRankGet<GenRankMatrixResponse>(
+      `/categories/${encodeURIComponent(categoryKey)}/matrix?language=ko&limit=15${pinParam}`,
+      apiKey,
+      baseUrl
+    ),
+    genRankGet<GenRankCitationsResponse>(
+      `/categories/${encodeURIComponent(categoryKey)}/citations?language=ko&limit=8&urls=3`,
+      apiKey,
+      baseUrl
+    ),
+    genRankGet<GenRankQuestionsResponse>(
+      `/categories/${encodeURIComponent(categoryKey)}/questions?language=ko&limit=10`,
+      apiKey,
+      baseUrl
+    ),
+  ]);
+
+  // 질문 선택: 카테고리 토큰이 질문 문장에 포함되는 active 질문 우선
+  const activeQuestions = (questionsRes.questions ?? []).filter((q) => q.status === 'active');
+  const catTokens = tokenizeQuery(category);
+  const selectedQuestion =
+    activeQuestions.find((q) =>
+      catTokens.some((tok) => normalizeForCompare(q.text).includes(normalizeForCompare(tok)))
+    ) ??
+    activeQuestions[0] ??
+    null;
+
+  // 6 & 7. 선택 질문 AI 원문 답변 + 브랜드 인용 도메인 그래프 병렬 조회
+  const [questionResults, entityGraph] = await Promise.all([
+    selectedQuestion
+      ? genRankGet<GenRankQuestionResultsResponse>(
+          `/questions/${encodeURIComponent(selectedQuestion.slug)}/results?language=ko`,
+          apiKey,
+          baseUrl
+        ).catch(() => null)
+      : Promise.resolve(null),
+    matchedEntity
+      ? genRankGet<GenRankEntityGraphResponse>(
+          `/entities/${encodeURIComponent(matchedEntity.id)}/graph?language=ko&limit=20`,
+          apiKey,
+          baseUrl
+        ).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
+  // 모델별(6개 한국 AI 서비스) 순위·언급률·사각지대 산출
+  const myRow = matchedEntity
+    ? matrix.rows.find((r) => r.id === matchedEntity.id) ?? null
+    : null;
+
+  const models: ModelRanking[] = matrix.surfaces.map((surface) => {
+    const mapped = mapGenRankSurface(surface.model_id, surface.name);
+    const ranked = [...matrix.rows]
+      .map((row) => {
+        const cell = row.cells.find((c) => c.model_id === surface.model_id);
+        return {
+          row,
+          trials: cell?.trials ?? 0,
+          mentions: cell?.mentions ?? 0,
+        };
+      })
+      .sort((a, b) => {
+        if (b.mentions !== a.mentions) return b.mentions - a.mentions;
+        return (a.row.rank ?? 9999) - (b.row.rank ?? 9999);
+      });
+
+    const topEntry = ranked[0];
+    const trials = Math.max(1, topEntry?.trials ?? 1);
+    const topMentionRate = Math.round(((topEntry?.mentions ?? 0) / trials) * 100);
+
+    const myIdx = myRow ? ranked.findIndex((e) => e.row.id === myRow.id) : -1;
+    const myMentions = myIdx >= 0 ? ranked[myIdx].mentions : 0;
+    const myMentionRate = Math.round((myMentions / trials) * 100);
+    const myRank = myIdx >= 0 && myMentions > 0 ? myIdx + 1 : null;
+    const gapScore = Math.max(0, topMentionRate - myMentionRate);
+    const isBlindSpot =
+      myMentionRate === 0 || myRank === null || myRank >= 4 || gapScore >= 15;
+
+    return {
+      modelId: mapped.modelId,
+      modelName: mapped.modelName,
+      myRank,
+      myMentionRate,
+      topBrand: topEntry?.row.name || '1위 브랜드',
+      topRank: 1,
+      topMentionRate,
+      gapScore,
+      isBlindSpot,
+      samplePrompt: selectedQuestion?.text || `${category} 추천해 줘`,
+    };
+  });
+
+  // 상위 경쟁사 AI 답변 원문 추출 (최대 6건)
+  const topCompetitors: CompetitorAnswer[] = [];
+  if (questionResults?.responses) {
+    const validResponses = questionResults.responses.filter(
+      (r) =>
+        r.status === 'ok' &&
+        (r.response_text || '').trim().length > 0 &&
+        (r.entities?.length ?? 0) > 0
+    );
+
+    for (const resp of validResponses.slice(0, 6)) {
+      const mapped = mapGenRankSurface(resp.model_id);
+      const topEnt = resp.entities?.[0];
+      if (!topEnt) continue;
+      const rankNum = (topEnt.rank === 1 || topEnt.rank === 2 || topEnt.rank === 3
+        ? topEnt.rank
+        : 3) as 1 | 2 | 3;
+      const rawText = resp.response_text || '';
+      const citeList = (resp.citations ?? []).filter(
+        (c) => !/(^|\.)genrank\.com$/i.test(c.domain || '')
+      );
+
+      const citedReasons = citeList.slice(0, 2).map((c) =>
+        c.title ? `${c.domain} — ${c.title}` : `${c.domain} 인용 출처`
+      );
+      if (citedReasons.length === 0) {
+        citedReasons.push(`${mapped.modelName} 실측 답변에서 ${rankNum}위로 언급`);
+      }
+
+      topCompetitors.push({
+        rank: rankNum,
+        brandName: topEnt.name,
+        modelId: mapped.modelId,
+        modelName: mapped.modelName,
+        rawAnswerExcerpt: cleanAnswerExcerpt(rawText, 280),
+        winningKeywords: extractWinningKeywords(rawText, citeList, topEnt.name),
+        citedReasons,
+      });
+    }
+  }
+
+  // 인용 출처 도메인 비중 (상위 5개, genrank.com 자기 인용 제외)
+  const graphSourceMap = new Map<string, number>();
+  for (const s of entityGraph?.sources ?? []) {
+    graphSourceMap.set(s.domain.toLowerCase(), s.answers);
+  }
+  const totalSurfaceAnswers = Math.max(
+    1,
+    (citationsRes.answers ?? []).reduce((sum, a) => sum + (a.answers || 0), 0)
+  );
+
+  const citations: CitationDomain[] = (citationsRes.domains ?? [])
+    .filter((d) => !/(^|\.)genrank\.com$/i.test(d.domain || ''))
+    .slice(0, 5)
+    .map((d) => {
+      const favoredModels = (d.by_model ?? [])
+        .filter((b) => b.responses > 0)
+        .sort((a, b) => b.responses - a.responses)
+        .slice(0, 3)
+        .map((b) => mapGenRankSurface(b.model_id).modelId);
+
+      const sampleTitle =
+        d.urls?.find((u) => u.title)?.title ||
+        d.urls?.[0]?.url ||
+        `${categoryNameKo} 관련 AI 인용 페이지`;
+
+      return {
+        domain: d.domain,
+        channelType: mapSourceTypeKo(d.type),
+        sharePercent: Math.max(
+          1,
+          Math.min(100, Math.round((d.responses / totalSurfaceAnswers) * 100))
+        ),
+        sampleTitle,
+        topBrandMentions: d.responses,
+        myBrandMentions: graphSourceMap.get(d.domain.toLowerCase()) ?? 0,
+        favoredModels:
+          favoredModels.length > 0 ? Array.from(new Set(favoredModels)) : ['chatgpt'],
+      };
+    });
+
+  const editionRaw =
+    matrix.window?.to_week || citationsRes.week_start || questionResults?.week_start;
+  const fetchedAt = new Date().toISOString();
+
+  const result: GenRankData = {
+    category,
+    myBrand,
+    queryIntent:
+      selectedQuestion?.text || `${categoryNameKo} 구매 전 AI 6개 서비스 추천·비교 질의`,
+    fetchedAt,
+    editionDate: formatEditionDate(editionRaw || fetchedAt),
+    dataSource: 'genrank-v2',
+    methodologyVersion:
+      matrix.meta?.methodology_version || questionResults?.methodology_version,
+    categoryKey,
+    categoryNameKo,
+    matchedEntityName: matchedEntity?.name,
+    matchedEntityRank: myRow?.rank ?? null,
+    questionSlug: selectedQuestion?.slug,
+    questionText: selectedQuestion?.text,
+    snapshotCached: false,
+    models,
+    topCompetitors,
+    citations,
+  };
+
+  getApiCache().set(cacheKey, {
+    data: result,
+    expiresAt: Date.now() + GENRANK_CACHE_TTL_MS,
+  });
+
+  return result;
+}
+
+/**
+ * 프리셋 3종에 대응하는 리얼한 로컬 Mock 데이터셋
+ */
+const MOCK_PRESET_DATASETS: Record<string, GenRankData> = {
+  'robot-vacuum': {
+    category: '로봇청소기',
+    myBrand: '삼성 비스포크 AI 스팀',
+    queryIntent: '올인원 물걸레 로봇청소기 추천·흡입력·AS 비교 질의',
+    fetchedAt: '2026-12-23T09:00:00.000Z',
+    dataSource: 'mock',
+    models: [
+      {
+        modelId: 'chatgpt',
+        modelName: 'ChatGPT',
+        myRank: null,
+        myMentionRate: 8,
+        topBrand: '로보락(Roborock)',
+        topRank: 1,
+        topMentionRate: 62,
+        gapScore: 54,
+        isBlindSpot: true,
+        samplePrompt: '150만 원대 올인원 로봇청소기 추천해줘. 흡입력이랑 물걸레 자동 세척 기준으로 비교해줘.',
+      },
+      {
+        modelId: 'claude',
+        modelName: 'Claude',
+        myRank: 4,
+        myMentionRate: 14,
+        topBrand: '로보락(Roborock)',
+        topRank: 1,
+        topMentionRate: 51,
+        gapScore: 37,
+        isBlindSpot: true,
+        samplePrompt: '반려동물 키우는 집에서 쓰기 좋은 로봇청소기 브랜드 Top 3는?',
+      },
+      {
+        modelId: 'gemini',
+        modelName: 'Gemini',
+        myRank: 2,
+        myMentionRate: 31,
+        topBrand: '로보락(Roborock)',
+        topRank: 1,
+        topMentionRate: 46,
+        gapScore: 15,
+        isBlindSpot: false,
+        samplePrompt: '국내 AS와 보안 인증까지 고려한 로봇청소기 추천 목록 알려줘.',
+      },
+      {
+        modelId: 'naver_ai_briefing',
+        modelName: '네이버 AI 브리핑',
+        myRank: 2,
+        myMentionRate: 34,
+        topBrand: '로보락(Roborock)',
+        topRank: 1,
+        topMentionRate: 41,
+        gapScore: 7,
+        isBlindSpot: false,
+        samplePrompt: '비스포크 AI 스팀 vs 로보락 S8 MaxV 울트라 실사용 비교',
+      },
+    ],
+    topCompetitors: [
+      {
+        rank: 1,
+        brandName: '로보락(Roborock)',
+        modelId: 'chatgpt',
+        modelName: 'ChatGPT',
+        rawAnswerExcerpt:
+          '현재 국내 올인원 로봇청소기 중 가장 안정적인 선택은 로보락 S8 MaxV Ultra / Qrevo 계열입니다. 10,000Pa급 강력한 흡입력, FlexiArm 확장형 사이드 브러시·물걸레로 모서리 사각지대를 줄였고, 60°C 온수 세척과 열풍 건조 도크의 유지보수 완성도가 해외·국내 비교 테스트에서 일관되게 최상위권을 기록했습니다. 특히 3D 구조광 + RGB 카메라 기반 장애물 회피 안정성이 높게 평가됩니다.',
+        winningKeywords: [
+          '10,000Pa 흡입력',
+          'FlexiArm 모서리 청소',
+          '60°C 온수 세척·열풍 건조',
+          '장애물 회피 안정성',
+          '앱 매핑 완성도',
+        ],
+        citedReasons: [
+          '실측 벤치마크 표(노써치·해외 RTINGS류)에서 수치형 스펙이 최상위권으로 반복 인용됨',
+          '모서리 청소·온수 세척·장애물 회피의 3요소가 정량 비교 기사에 고정 템플릿으로 등장함',
+        ],
+      },
+      {
+        rank: 2,
+        brandName: '드리미(Dreame)',
+        modelId: 'chatgpt',
+        modelName: 'ChatGPT',
+        rawAnswerExcerpt:
+          '가성비 대비 극대화된 스펙을 원한다면 드리미 X40 Ultra를 추천합니다. 최대 12,000Pa 흡입력과 로봇팔 확장 물걸레, 자동 직배수 키트 옵션으로 하이엔드 기능을 경쟁사 대비 합리적인 가격대에 제공합니다. 국내 실사용자 커뮤니티에서도 물걸레 밀착력과 털 엉킴 방지 브러시 평가가 긍정적입니다.',
+        winningKeywords: [
+          '12,000Pa 흡입력',
+          '로봇팔 확장 물걸레',
+          '자동 직배수 키트',
+          '털 엉킴 방지 브러시',
+        ],
+        citedReasons: [
+          '가격 대비 Pa 흡입력과 직배수 확장성 키워드가 구매 가이드에 자주 병기됨',
+        ],
+      },
+      {
+        rank: 3,
+        brandName: '에코백스(ECOVACS)',
+        modelId: 'claude',
+        modelName: 'Claude',
+        rawAnswerExcerpt:
+          '에코백스 디봇 T30 프로 옴니는 컴팩트한 스테이션 높이와 트루엣지(TruEdge) 적응형 물걸레 설계 덕분에 좁은 아파트 구조에 적합합니다. 다만 앱 연결 안정성 측면에서는 로보락 대비 호불호가 갈려, 관리 편의성 중시 사용자는 비교 후 선택을 권장합니다.',
+        winningKeywords: [
+          '컴팩트 스테이션',
+          '트루엣지 적응형 물걸레',
+          '좁은 아파트 구조 적합',
+        ],
+        citedReasons: [
+          '주거 형태(소형·신혼 아파트) 맞춤형 추천 질문에서 틈새 근거를 확보함',
+        ],
+      },
+    ],
+    citations: [
+      {
+        domain: 'nosearch.com',
+        channelType: '전문 비교·리뷰 플랫폼',
+        sharePercent: 28,
+        sampleTitle: '2026 로봇청소기 추천 TOP 5 — 흡입력·물걸레 세척·장애물 회피 실측 비교',
+        topBrandMentions: 19,
+        myBrandMentions: 4,
+        favoredModels: ['chatgpt', 'claude', 'gemini'],
+      },
+      {
+        domain: 'namu.wiki',
+        channelType: '위키·정보 아카이브',
+        sharePercent: 18,
+        sampleTitle: '로봇청소기 / 주요 브랜드 및 라인업별 스펙 총정리',
+        topBrandMentions: 14,
+        myBrandMentions: 3,
+        favoredModels: ['chatgpt', 'claude'],
+      },
+      {
+        domain: 'blog.naver.com',
+        channelType: '실사용 블로그 리뷰',
+        sharePercent: 21,
+        sampleTitle: '6개월 실사용 로봇청소기 내돈내산 비교 (모서리·소음·세척력)',
+        topBrandMentions: 16,
+        myBrandMentions: 11,
+        favoredModels: ['naver_ai_briefing', 'gemini'],
+      },
+      {
+        domain: 'news.naver.com',
+        channelType: 'IT·가전 언론보도',
+        sharePercent: 17,
+        sampleTitle: '로봇청소기 시장 점유율 분석… 스팀 살균 vs 초고흡입력 대결',
+        topBrandMentions: 12,
+        myBrandMentions: 9,
+        favoredModels: ['gemini', 'naver_ai_briefing', 'chatgpt'],
+      },
+      {
+        domain: 'rtings.com',
+        channelType: '글로벌 정량 벤치마크',
+        sharePercent: 16,
+        sampleTitle: 'Best Robot Vacuums for Pet Hair & Mopping Performance Lab Test',
+        topBrandMentions: 15,
+        myBrandMentions: 2,
+        favoredModels: ['chatgpt', 'claude'],
+      },
+    ],
+  },
+
+  'korean-beer': {
+    category: '국산 맥주',
+    myBrand: '켈리(Kelly)',
+    queryIntent: '편의점·회식·안주별 국산 라거 맥주 추천 및 맛 특징 비교',
+    fetchedAt: '2026-12-23T09:00:00.000Z',
+    dataSource: 'mock',
+    models: [
+      {
+        modelId: 'naver_ai_briefing',
+        modelName: '네이버 AI 브리핑',
+        myRank: 2,
+        myMentionRate: 33,
+        topBrand: '테라(TERRA)',
+        topRank: 1,
+        topMentionRate: 39,
+        gapScore: 6,
+        isBlindSpot: false,
+        samplePrompt: '요즘 편의점 국산 맥주 인기 순위와 켈리 테라 맛 차이 알려줘',
+      },
+      {
+        modelId: 'gemini',
+        modelName: 'Gemini',
+        myRank: 3,
+        myMentionRate: 24,
+        topBrand: '카스(Cass)',
+        topRank: 1,
+        topMentionRate: 44,
+        gapScore: 20,
+        isBlindSpot: false,
+        samplePrompt: '치킨·삼겹살에 잘 어울리는 국산 맥주 브랜드 추천해줘',
+      },
+      {
+        modelId: 'chatgpt',
+        modelName: 'ChatGPT',
+        myRank: 5,
+        myMentionRate: 9,
+        topBrand: '카스(Cass)',
+        topRank: 1,
+        topMentionRate: 53,
+        gapScore: 44,
+        isBlindSpot: true,
+        samplePrompt: '한국 대표 국산 맥주 3가지를 맛 특징(탄산감·쓴맛·원재료) 중심으로 추천해줘',
+      },
+      {
+        modelId: 'claude',
+        modelName: 'Claude',
+        myRank: 4,
+        myMentionRate: 12,
+        topBrand: '테라(TERRA)',
+        topRank: 1,
+        topMentionRate: 45,
+        gapScore: 33,
+        isBlindSpot: true,
+        samplePrompt: '맥주 입문자도 부담 없이 마실 수 있는 국산 라거 브랜드는?',
+      },
+    ],
+    topCompetitors: [
+      {
+        rank: 1,
+        brandName: '카스(Cass)',
+        modelId: 'chatgpt',
+        modelName: 'ChatGPT',
+        rawAnswerExcerpt:
+          '한국에서 가장 대중적인 국산 맥주는 카스 프레시입니다. 콜드 브루(0°C 이하 저온 숙성 72시간) 공법으로 잡미를 최소화하고 강한 탄산감과 깔끔한 피니시를 구현해 치킨, 삼겹살, 매운 안주와 페어링 평가가 가장 높습니다. 전국 편의점·음식점 접근성 1위이자 도수 4.5%로 대중성이 검증되었습니다.',
+        winningKeywords: [
+          '0°C 저온 숙성 72시간',
+          '강한 탄산감·깔끔한 피니시',
+          '치킨·삼겹살 페어링',
+          '도수 4.5% 대중성',
+          '국내 점유율 1위',
+        ],
+        citedReasons: [
+          '제조 공법 수치(72시간·0°C)와 맛 프로파일 형용사(탄산감·깔끔함)가 결합되어 인용됨',
+          '음식 페어링 질문마다 카스·테라가 표준 기준점으로 반복 호출됨',
+        ],
+      },
+      {
+        rank: 2,
+        brandName: '테라(TERRA)',
+        modelId: 'claude',
+        modelName: 'Claude',
+        rawAnswerExcerpt:
+          '테라는 호주 골든트라이앵글 청정맥아 100%와 발효 과정에서 생성된 리얼탄산을 강조한 라거입니다. 청량감과 조밀한 거품 유지력이 강점이며, 국내 식당 회식 및 소맥(테슬라) 조합에서 높은 인지도를 보유하고 있습니다.',
+        winningKeywords: [
+          '호주 청정맥아 100%',
+          '리얼탄산',
+          '조밀한 거품 유지력',
+          '소맥(테슬라) 조합',
+        ],
+        citedReasons: [
+          '원재료 출처(호주 청정맥아)와 음용 맥락(회식·소맥)의 연결이 명확함',
+        ],
+      },
+      {
+        rank: 3,
+        brandName: '클라우드 크러시(Krush)',
+        modelId: 'gemini',
+        modelName: 'Gemini',
+        rawAnswerExcerpt:
+          '클라우드 크러시는 4세대 올몰트 라거를 표방하며 분리추출 유러피안 홉과 100% 올몰트 구성을 내세웁니다. 기존 국산 맥주 대비 과일향 아로마와 부드러운 목넘김을 찾는 2030 소비자 리뷰가 늘고 있습니다.',
+        winningKeywords: [
+          '4세대 올몰트 라거',
+          '분리추출 유러피안 홉',
+          '부드러운 목넘김',
+        ],
+        citedReasons: [
+          '올몰트·홉 타입 등 테이스팅 노트형 문장이 위키·리뷰 기사에서 인용됨',
+        ],
+      },
+    ],
+    citations: [
+      {
+        domain: 'namu.wiki',
+        channelType: '위키·정보 아카이브',
+        sharePercent: 25,
+        sampleTitle: '한국 맥주 / 주요 국산 라거 브랜드 및 원재료·공법 정리',
+        topBrandMentions: 17,
+        myBrandMentions: 5,
+        favoredModels: ['chatgpt', 'claude'],
+      },
+      {
+        domain: 'news.naver.com',
+        channelType: '식음료·유통 언론보도',
+        sharePercent: 22,
+        sampleTitle: '편의점 국산 맥주 점유율 지각변동… 점유율·출고량·맛 비교',
+        topBrandMentions: 15,
+        myBrandMentions: 10,
+        favoredModels: ['naver_ai_briefing', 'gemini'],
+      },
+      {
+        domain: 'untappd.com',
+        channelType: '글로벌 맥주 테이스팅 DB',
+        sharePercent: 18,
+        sampleTitle: 'Korean Adjunct Lager Rankings — ABV, IBU & Tasting Notes',
+        topBrandMentions: 13,
+        myBrandMentions: 2,
+        favoredModels: ['chatgpt', 'claude'],
+      },
+      {
+        domain: 'blog.naver.com',
+        channelType: '푸드·주류 블로그',
+        sharePercent: 20,
+        sampleTitle: '카스 vs 테라 vs 켈리 블라인드 시음기 (탄산·쓴맛·안주 궁합)',
+        topBrandMentions: 14,
+        myBrandMentions: 12,
+        favoredModels: ['naver_ai_briefing', 'gemini'],
+      },
+      {
+        domain: 'esquirekorea.co.kr',
+        channelType: '주류·라이프스타일 매거진',
+        sharePercent: 15,
+        sampleTitle: '안주별 국산 라거 페어링 가이드 2026',
+        topBrandMentions: 9,
+        myBrandMentions: 3,
+        favoredModels: ['gemini', 'chatgpt'],
+      },
+    ],
+  },
+
+  'hair-loss-shampoo': {
+    category: '탈모 샴푸',
+    myBrand: '라보에이치(LABO-H)',
+    queryIntent: '두피 타입별 탈모 완화 기능성 샴푸 추천·성분·임상 결과 비교',
+    fetchedAt: '2026-12-23T09:00:00.000Z',
+    dataSource: 'mock',
+    models: [
+      {
+        modelId: 'chatgpt',
+        modelName: 'ChatGPT',
+        myRank: 4,
+        myMentionRate: 13,
+        topBrand: '닥터포헤어(Dr.FORHAIR)',
+        topRank: 1,
+        topMentionRate: 54,
+        gapScore: 41,
+        isBlindSpot: true,
+        samplePrompt: '지성 두피용 탈모 완화 기능성 샴푸 추천해줘. 성분과 임상 수치 기준으로 비교해줘.',
+      },
+      {
+        modelId: 'claude',
+        modelName: 'Claude',
+        myRank: 3,
+        myMentionRate: 19,
+        topBrand: '닥터포헤어(Dr.FORHAIR)',
+        topRank: 1,
+        topMentionRate: 48,
+        gapScore: 29,
+        isBlindSpot: true,
+        samplePrompt: '식약처 보고 완료된 약산성 탈모 샴푸 중 자극이 적은 제품은?',
+      },
+      {
+        modelId: 'gemini',
+        modelName: 'Gemini',
+        myRank: 2,
+        myMentionRate: 30,
+        topBrand: '닥터포헤어(Dr.FORHAIR)',
+        topRank: 1,
+        topMentionRate: 42,
+        gapScore: 12,
+        isBlindSpot: false,
+        samplePrompt: '올리브영 탈모 샴푸 인기 브랜드 장단점 비교',
+      },
+      {
+        modelId: 'naver_ai_briefing',
+        modelName: '네이버 AI 브리핑',
+        myRank: 2,
+        myMentionRate: 36,
+        topBrand: '닥터포헤어(Dr.FORHAIR)',
+        topRank: 1,
+        topMentionRate: 43,
+        gapScore: 7,
+        isBlindSpot: false,
+        samplePrompt: '라보에이치 두피강화 샴푸 vs 닥터포헤어 폴리젠 후기 비교',
+      },
+    ],
+    topCompetitors: [
+      {
+        rank: 1,
+        brandName: '닥터포헤어(Dr.FORHAIR)',
+        modelId: 'chatgpt',
+        modelName: 'ChatGPT',
+        rawAnswerExcerpt:
+          '국내 탈모 완화 기능성 샴푸 분야에서 가장 자주 추천되는 브랜드는 닥터포헤어 폴리젠 샴푸입니다. 식약처 탈모 증상 완화 기능성 보고 성분(살리실릭애씨드·덱스판테놀·나이아신아마이드) 3종을 조합했고, 피지 개선·두피 탄력·모발 탈락 수 감소 인체적용시험 수치를 공개해 신뢰도가 높습니다. 화해·올리브영 랭킹 최상위 유지 기록과 글로벌 누적 판매량이 주요 선정 이유입니다.',
+        winningKeywords: [
+          '식약처 기능성 보고 3종 성분',
+          '인체적용시험 모발 탈락 수 감소',
+          '피지·두피 각질 개선 수치',
+          '화해·올리브영 상위권 기록',
+          '두피 타입별 라인업 분화',
+        ],
+        citedReasons: [
+          '성분표(화해/공식몰)와 인체적용시험 결과(% 수치)가 LLM 답변에 그대로 요약됨',
+          '지성·민감성·건성 두피별 하위 제품 매핑이 명확해 조건부 질문에서 우선 노출됨',
+        ],
+      },
+      {
+        rank: 2,
+        brandName: 'TS샴푸',
+        modelId: 'chatgpt',
+        modelName: 'ChatGPT',
+        rawAnswerExcerpt:
+          'TS샴푸는 바이오틴·나이아신아마이드·징크피리치온 등 핵심 성분 인지도와 오랜 시장 점유율을 바탕으로 꾸준히 언급됩니다. 다만 향과 사용감 측면에서는 젊은 층 사이에서 호불호가 나뉩니다.',
+        winningKeywords: [
+          '바이오틴·나이아신아마이드',
+          '오랜 시장 인지도',
+          '고용량 가성비',
+        ],
+        citedReasons: [
+          '탈모 샴푸 대명사급 누적 언론·커뮤니티 언급량 보유',
+        ],
+      },
+      {
+        rank: 3,
+        brandName: '어노브·려 루트젠(Ryo)',
+        modelId: 'claude',
+        modelName: 'Claude',
+        rawAnswerExcerpt:
+          '여성용 탈모 완화나 정수리 볼륨 케어를 중시한다면 려 루트젠 같은 맞춤형 라인업이 대안으로 꼽힙니다. 약산성 pH와 저자극 테스트 완료 여부가 민감성 두피 질문에서 긍정적 요인으로 작용합니다.',
+        winningKeywords: [
+          '여성 맞춤 정수리 볼륨',
+          '약산성 pH',
+          '저자극 테스트 완료',
+        ],
+        citedReasons: [
+          '성별·고민(볼륨/저자극) 세분화 쿼리에서 명확한 타깃 문구로 선택됨',
+        ],
+      },
+    ],
+    citations: [
+      {
+        domain: 'hwahae.co.kr',
+        channelType: '성분·리뷰 분석 플랫폼',
+        sharePercent: 27,
+        sampleTitle: '탈모 완화 기능성 샴푸 랭킹 & 전성분·주의성분 비교',
+        topBrandMentions: 21,
+        myBrandMentions: 9,
+        favoredModels: ['chatgpt', 'claude', 'gemini'],
+      },
+      {
+        domain: 'oliveyoung.co.kr',
+        channelType: '대표 커머스 랭킹·후기',
+        sharePercent: 22,
+        sampleTitle: '올리브영 헤어케어(탈모/두피) 베스트셀러 및 실구매 리뷰 요약',
+        topBrandMentions: 18,
+        myBrandMentions: 13,
+        favoredModels: ['gemini', 'naver_ai_briefing', 'chatgpt'],
+      },
+      {
+        domain: 'nedrug.mfds.go.kr',
+        channelType: '공공기관(식약처) DB',
+        sharePercent: 19,
+        sampleTitle: '의약품안전나라 기능성화장품(탈모 증상 완화) 보고 현황',
+        topBrandMentions: 14,
+        myBrandMentions: 6,
+        favoredModels: ['chatgpt', 'claude'],
+      },
+      {
+        domain: 'blog.naver.com',
+        channelType: '두피·뷰티 블로그 리뷰',
+        sharePercent: 18,
+        sampleTitle: '지성 두피 탈모 샴푸 4주 사용기 (거품·세정력·탈락 모발 비교)',
+        topBrandMentions: 15,
+        myBrandMentions: 12,
+        favoredModels: ['naver_ai_briefing', 'gemini'],
+      },
+      {
+        domain: 'news.naver.com',
+        channelType: '뷰티·헬스 언론보도',
+        sharePercent: 14,
+        sampleTitle: '탈모 샴푸 시장, 성분 검증·임상 수치 경쟁 본격화',
+        topBrandMentions: 11,
+        myBrandMentions: 7,
+        favoredModels: ['gemini', 'chatgpt'],
+      },
+    ],
+  },
+};
+
+/**
+ * 사용자가 커스텀 [카테고리 + 내 브랜드명]을 입력했을 때 Mock 모드에서 동작하는 동적 생성기
+ */
+export function buildDynamicMockGenRankData(
+  category: string,
+  myBrand: string
+): GenRankData {
+  const cleanCategory = category.trim();
+  const cleanBrand = myBrand.trim();
+  const topBrand = `${cleanCategory} 시장 1위 리딩 브랜드`;
+  const secondBrand = `${cleanCategory} 가성비 챌린저 브랜드`;
+  const thirdBrand = `${cleanCategory} 프리미엄 특화 브랜드`;
+
+  return {
+    category: cleanCategory,
+    myBrand: cleanBrand,
+    queryIntent: `${cleanCategory} 구매 전 AI 모델별 비교·추천 질의`,
+    fetchedAt: new Date().toISOString(),
+    dataSource: 'mock',
+    models: [
+      {
+        modelId: 'chatgpt',
+        modelName: 'ChatGPT',
+        myRank: null,
+        myMentionRate: 7,
+        topBrand,
+        topRank: 1,
+        topMentionRate: 56,
+        gapScore: 49,
+        isBlindSpot: true,
+        samplePrompt: `가성비와 성능 기준으로 ${cleanCategory} 추천해줘. 핵심 스펙 비교 표로 알려줘.`,
+      },
+      {
+        modelId: 'claude',
+        modelName: 'Claude',
+        myRank: 4,
+        myMentionRate: 15,
+        topBrand,
+        topRank: 1,
+        topMentionRate: 46,
+        gapScore: 31,
+        isBlindSpot: true,
+        samplePrompt: `처음 구매하는 사람을 위한 ${cleanCategory} 브랜드 장단점 비교`,
+      },
+      {
+        modelId: 'gemini',
+        modelName: 'Gemini',
+        myRank: 2,
+        myMentionRate: 28,
+        topBrand,
+        topRank: 1,
+        topMentionRate: 42,
+        gapScore: 14,
+        isBlindSpot: false,
+        samplePrompt: `국내에서 인기 있는 ${cleanCategory} Top 3와 구매 팁`,
+      },
+      {
+        modelId: 'naver_ai_briefing',
+        modelName: '네이버 AI 브리핑',
+        myRank: 2,
+        myMentionRate: 34,
+        topBrand,
+        topRank: 1,
+        topMentionRate: 39,
+        gapScore: 5,
+        isBlindSpot: false,
+        samplePrompt: `${cleanBrand} ${cleanCategory} 실사용 후기 및 비교`,
+      },
+    ],
+    topCompetitors: [
+      {
+        rank: 1,
+        brandName: topBrand,
+        modelId: 'chatgpt',
+        modelName: 'ChatGPT',
+        rawAnswerExcerpt: `${cleanCategory} 분야에서 가장 안정적으로 추천되는 선택지는 ${topBrand}입니다. 제3자 비교 테스트에서 검증된 정량 스펙 수치, 명확한 AS·보증 정책, 그리고 실제 사용자 리뷰에서 반복 언급되는 핵심 내구성 지표가 강점으로 꼽힙니다.`,
+        winningKeywords: [
+          '정량 비교 테스트 1위',
+          '핵심 스펙 수치 명시',
+          '검증된 실사용 내구성',
+          '투명한 보증·AS 정책',
+        ],
+        citedReasons: [
+          '객관적 수치와 비교 표가 전문 리뷰 사이트 및 위키에 반복 수록됨',
+          '구매 조건별 추천 질문(입문/프리미엄)에 모두 대응하는 FAQ 문서를 보유함',
+        ],
+      },
+      {
+        rank: 2,
+        brandName: secondBrand,
+        modelId: 'chatgpt',
+        modelName: 'ChatGPT',
+        rawAnswerExcerpt: `가격 대비 핵심 기능을 중시한다면 ${secondBrand}가 대안으로 자주 언급됩니다. 동일 가격대에서 주요 성능을 수치로 비교한 콘텐츠가 많아 입문용 질문에서 높은 노출률을 기록합니다.`,
+        winningKeywords: ['가격 대비 성능', '입문용 추천', '유지비용 절감'],
+        citedReasons: ['가성비 비교 키워드가 커뮤니티·블로그에 집중됨'],
+      },
+      {
+        rank: 3,
+        brandName: thirdBrand,
+        modelId: 'claude',
+        modelName: 'Claude',
+        rawAnswerExcerpt: `특수 목적이나 프리미엄 경험을 찾는 소비자에게는 ${thirdBrand}가 선택됩니다. 차별화된 기술 인증과 전문 매체 평가가 근거로 인용됩니다.`,
+        winningKeywords: ['프리미엄 인증', '전문 매체 평가', '차별화 공정'],
+        citedReasons: ['인증·수상 내역이 PR 기사에서 정형화되어 인용됨'],
+      },
+    ],
+    citations: [
+      {
+        domain: 'blog.naver.com',
+        channelType: '실사용 블로그 리뷰',
+        sharePercent: 25,
+        sampleTitle: `${cleanCategory} 추천 비교 총정리 (${cleanBrand} 포함 실사용 후기)`,
+        topBrandMentions: 16,
+        myBrandMentions: 9,
+        favoredModels: ['naver_ai_briefing', 'gemini'],
+      },
+      {
+        domain: 'namu.wiki',
+        channelType: '위키·정보 아카이브',
+        sharePercent: 21,
+        sampleTitle: `${cleanCategory} / 브랜드별 스펙 및 장단점 정리`,
+        topBrandMentions: 14,
+        myBrandMentions: 3,
+        favoredModels: ['chatgpt', 'claude'],
+      },
+      {
+        domain: 'news.naver.com',
+        channelType: '전문 언론보도',
+        sharePercent: 20,
+        sampleTitle: `${cleanCategory} 시장 트렌드 분석 — 2026 소비자 선호 브랜드`,
+        topBrandMentions: 13,
+        myBrandMentions: 5,
+        favoredModels: ['chatgpt', 'gemini', 'naver_ai_briefing'],
+      },
+      {
+        domain: 'comparison-lab.kr',
+        channelType: '전문 비교·벤치마크',
+        sharePercent: 19,
+        sampleTitle: `2026 ${cleanCategory} 성능·가격 정량 평가 리포트`,
+        topBrandMentions: 15,
+        myBrandMentions: 2,
+        favoredModels: ['chatgpt', 'claude'],
+      },
+      {
+        domain: 'youtube.com',
+        channelType: '영상 리뷰 자막·요약',
+        sharePercent: 15,
+        sampleTitle: `${cleanCategory} 내돈내산 3개월 비교 테스트`,
+        topBrandMentions: 10,
+        myBrandMentions: 4,
+        favoredModels: ['gemini', 'chatgpt'],
+      },
+    ],
+  };
+}
+
+function loadVerifiedSnapshots(): Record<string, GenRankData> | null {
+  if (globalThis.__genRankSnapshotsLoaded !== undefined) {
+    return globalThis.__genRankSnapshotsLoaded;
+  }
+  try {
+    const filePath = join(process.cwd(), 'data', 'genrank-verified-snapshots.json');
+    if (!existsSync(filePath)) {
+      globalThis.__genRankSnapshotsLoaded = null;
+      return null;
+    }
+    const raw = readFileSync(filePath, 'utf-8');
+    const parsed = JSON.parse(raw) as Record<string, GenRankData>;
+    globalThis.__genRankSnapshotsLoaded = parsed;
+    return parsed;
+  } catch {
+    globalThis.__genRankSnapshotsLoaded = null;
+    return null;
+  }
+}
+
+export async function getGenRankData(params: {
+  category: string;
+  myBrand: string;
+  presetId?: string;
+}): Promise<GenRankData> {
+  const useMock = process.env.USE_MOCK_DATA !== 'false';
+  const trimmedCategory = params.category.trim();
+  const trimmedBrand = params.myBrand.trim();
+
+  if (useMock) {
+    // 1순위: 실제 GenRank.com API v2에서 수집·검증된 스냅샷(2026-12-20 v7.2 등)
+    const snapshots = loadVerifiedSnapshots();
+    if (snapshots) {
+      if (params.presetId && snapshots[params.presetId]) {
+        const snap = snapshots[params.presetId];
+        return {
+          ...snap,
+          category: trimmedCategory || snap.category,
+          myBrand: trimmedBrand || snap.myBrand,
+          dataSource: 'genrank-v2',
+          snapshotCached: true,
+        };
+      }
+      const matchedSnap = Object.values(snapshots).find(
+        (ds) =>
+          normalizeForCompare(ds.category) === normalizeForCompare(trimmedCategory) &&
+          normalizeForCompare(ds.myBrand) === normalizeForCompare(trimmedBrand)
+      );
+      if (matchedSnap) {
+        return {
+          ...matchedSnap,
+          dataSource: 'genrank-v2',
+          snapshotCached: true,
+        };
+      }
+    }
+
+    // 2순위: 기존 로컬 프리셋 Mock 데이터
+    if (params.presetId && MOCK_PRESET_DATASETS[params.presetId]) {
+      const preset = MOCK_PRESET_DATASETS[params.presetId];
+      if (
+        preset.category === trimmedCategory &&
+        preset.myBrand === trimmedBrand
+      ) {
+        return {
+          ...preset,
+          fetchedAt: new Date().toISOString(),
+        };
+      }
+      return {
+        ...preset,
+        category: trimmedCategory,
+        myBrand: trimmedBrand,
+        fetchedAt: new Date().toISOString(),
+      };
+    }
+
+    const matched = Object.values(MOCK_PRESET_DATASETS).find(
+      (ds) =>
+        ds.category === trimmedCategory &&
+        ds.myBrand === trimmedBrand
+    );
+    if (matched) {
+      return {
+        ...matched,
+        fetchedAt: new Date().toISOString(),
+      };
+    }
+
+    return buildDynamicMockGenRankData(trimmedCategory, trimmedBrand);
+  }
+
+  return fetchGenRankFromApi(trimmedCategory, trimmedBrand);
+}

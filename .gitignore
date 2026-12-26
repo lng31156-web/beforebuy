@@ -1,0 +1,13 @@
+node_modules/
+.next/
+.env.local
+.env.*.local
+!.env.example
+.firebaserc
+deliverables/
+upload/
+.android/
+.gradle/
+.gemini/
+*.tsbuildinfo
+next-env.d.ts

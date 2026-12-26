@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, initial-scale=1.0" />
+<title>GEO-Ad Planner v2 — 100s Promo &amp; Demo Stage</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #070B14;
+    color: #F8FAFC;
+    font-family: "Noto Sans CJK KR", "Noto Sans KR", sans-serif;
+    word-break: keep-all;
+  }
+  #stage {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #070B14;
+    perspective: 1600px;
+  }
+  #bg-canvas {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    z-index: 0;
+  }
+  .scene {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    z-index: 10;
+    display: none;
+    overflow: hidden;
+  }
+  .scene.active { display: block; }
+
+  /* Persistent top-right attribution & bottom progress */
+  #hud-top {
+    position: absolute;
+    top: 30px;
+    right: 44px;
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .hud-pill {
+    padding: 8px 18px;
+    border-radius: 999px;
+    background: rgba(7, 11, 20, 0.78);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    color: #E2E8F0;
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+  .hud-brand {
+    position: absolute;
+    top: 30px;
+    left: 44px;
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 18px;
+    font-weight: 900;
+    letter-spacing: 0.08em;
+    color: #FFFFFF;
+  }
+  .hud-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #38BDF8;
+    box-shadow: 0 0 18px #38BDF8;
+  }
+  #progress-track {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 6px;
+    background: rgba(255, 255, 255, 0.12);
+    z-index: 95;
+  }
+  #progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #2563EB, #38BDF8, #10B981, #F59E0B);
+  }
+  #flash-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 80;
+    pointer-events: none;
+    background: #FFFFFF;
+    opacity: 0;
+  }
+  #scanline-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 75;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      rgba(255,255,255,0.015) 0px,
+      rgba(255,255,255,0.015) 1px,
+      transparent 1px,
+      transparent 4px
+    );
+    opacity: 0.55;
+  }
+
+  /* Reusable components */
+  .device-frame {
+    position: absolute;
+    background: #0F172A;
+    border: 2px solid rgba(56, 189, 248, 0.55);
+    border-radius: 18px;
+    overflow: hidden;
+    box-shadow: 0 40px 100px rgba(0, 0, 0, 0.65), 0 0 60px rgba(37, 99, 235, 0.22);
+    transform-style: preserve-3d;
+  }
+  .device-chrome {
+    height: 36px;
+    background: #131E35;
+    border-bottom: 1px solid rgba(255,255,255,0.09);
+    display: flex;
+    align-items: center;
+    padding: 0 16px;
+    gap: 8px;
+    font-size: 13px;
+    color: #94A3B8;
+    font-weight: 700;
+  }
+  .win-dot { width: 11px; height: 11px; border-radius: 50%; }
+  .device-frame img {
+    display: block;
+    width: 100%;
+    height: calc(100% - 36px);
+    object-fit: cover;
+    object-position: top center;
+  }
+  .kicker {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    color: #38BDF8;
+    text-transform: uppercase;
+  }
+  .cursor-dot {
+    position: absolute;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: rgba(56, 189, 248, 0.92);
+    border: 3px solid #FFFFFF;
+    box-shadow: 0 0 28px rgba(56, 189, 248, 0.9);
+    z-index: 40;
+    pointer-events: none;
+  }
+  .cursor-ripple {
+    position: absolute;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    border: 4px solid #38BDF8;
+    z-index: 39;
+    pointer-events: none;
+    opacity: 0;
+  }
+  .subtitle-bar {
+    position: absolute;
+    left: 50%;
+    bottom: 42px;
+    transform: translateX(-50%);
+    z-index: 85;
+    padding: 12px 32px;
+    border-radius: 999px;
+    background: rgba(7, 11, 20, 0.84);
+    border: 1px solid rgba(255,255,255,0.16);
+    font-size: 22px;
+    font-weight: 700;
+    color: #F8FAFC;
+    white-space: nowrap;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="bg-canvas" width="1920" height="1080"></canvas>
+  <div id="scanline-overlay"></div>
+
+  <div class="hud-brand" id="hud-brand">
+    <span class="hud-dot" id="hud-dot"></span>
+    <span>GEO-AD PLANNER v2</span>
+  </div>
+  <div id="hud-top">
+    <div class="hud-pill" id="hud-scene-tag">01 / 10 · HOOK</div>
+    <div class="hud-pill" style="border-color: rgba(16,185,129,0.55); color:#6EE7B7;">출처: GenRank.com</div>
+  </div>
+
+  <!-- SCENE 1: 00-08s HOOK -->
+  <section class="scene" id="s1">
+    <div style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:80px;">
+      <div id="s1-chat" style="width:1120px; background:#0F172A; border:2px solid #26334D; border-radius:28px; padding:42px 52px; box-shadow:0 36px 90px rgba(0,0,0,0.6);">
+        <div style="font-size:18px; font-weight:800; color:#94A3B8; letter-spacing:0.12em;">AI 추천 질의 시뮬레이션</div>
+        <div id="s1-typed" style="margin-top:18px; font-size:48px; font-weight:900; color:#FFFFFF; min-height:66px;"></div>
+        <div id="s1-reply" style="margin-top:32px; display:flex; gap:24px; align-items:stretch;">
+          <div style="flex:1; background:#162035; border:2px solid #38BDF8; border-radius:20px; padding:28px;">
+            <div style="font-size:18px; font-weight:800; color:#38BDF8;">1위 브랜드 언급률</div>
+            <div id="s1-top-num" style="font-size:90px; font-weight:900; color:#FFFFFF; line-height:1.05;">33%</div>
+          </div>
+          <div style="flex:1; background:#2A0E16; border:2px solid #EF4444; border-radius:20px; padding:28px;">
+            <div style="font-size:18px; font-weight:800; color:#FCA5A5;">내 브랜드 언급률</div>
+            <div id="s1-my-num" style="font-size:90px; font-weight:900; color:#EF4444; line-height:1.05;">4%</div>
+          </div>
+          <div style="width:310px; background:#DC2626; border-radius:20px; padding:28px; display:flex; flex-direction:column; justify-content:center; align-items:center;">
+            <div style="font-size:20px; font-weight:800; color:#FEE2E2;">최대 격차</div>
+            <div style="font-size:76px; font-weight:900; color:#FFFFFF; line-height:1.05;">-29%p</div>
+          </div>
+        </div>
+      </div>
+      <div id="s1-hook-title" style="margin-top:52px; font-size:58px; font-weight:900; color:#FFFFFF; text-align:center; letter-spacing:-0.02em;">
+        열심히 광고했는데, <span style="color:#EF4444;">AI는 왜</span> 내 브랜드를 안 뽑을까?
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE 2: 08-17s GENRANK.COM DATA -->
+  <section class="scene" id="s2">
+    <div style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:80px;">
+      <div class="kicker" id="s2-kicker">실측 AI 추천 데이터 인덱스</div>
+      <div id="s2-logo" style="margin-top:16px; font-size:122px; font-weight:900; letter-spacing:-0.03em; color:#FFFFFF; text-shadow:0 0 60px rgba(56,189,248,0.45);">
+        GenRank<span style="color:#38BDF8;">.com</span>
+      </div>
+      <div id="s2-stats" style="margin-top:56px; display:flex; gap:36px;">
+        <div style="width:390px; background:rgba(15,23,42,0.88); border:2px solid #2563EB; border-radius:24px; padding:38px; text-align:center;">
+          <div style="font-size:20px; font-weight:800; color:#93C5FD;">측정 AI 서비스</div>
+          <div id="s2-n1" style="margin-top:12px; font-size:96px; font-weight:900; color:#FFFFFF; line-height:1;">0</div>
+          <div style="margin-top:10px; font-size:19px; font-weight:700; color:#CBD5E1; line-height:1.35;">ChatGPT · 네이버 AI 브리핑 · Claude<br/>Gemini · 구글 AI 개요 · 네이버 AI탭</div>
+        </div>
+        <div style="width:390px; background:rgba(15,23,42,0.88); border:2px solid #38BDF8; border-radius:24px; padding:38px; text-align:center;">
+          <div style="font-size:20px; font-weight:800; color:#7DD3FC;">주간 실측 질문 수</div>
+          <div id="s2-n2" style="margin-top:12px; font-size:96px; font-weight:900; color:#38BDF8; line-height:1;">0</div>
+          <div style="margin-top:10px; font-size:22px; font-weight:700; color:#CBD5E1;">답변 원문 · 인용 출처 동시 공개</div>
+        </div>
+        <div style="width:390px; background:rgba(15,23,42,0.88); border:2px solid #10B981; border-radius:24px; padding:38px; text-align:center;">
+          <div style="font-size:20px; font-weight:800; color:#6EE7B7;">공개 카테고리 수</div>
+          <div id="s2-n3" style="margin-top:12px; font-size:96px; font-weight:900; color:#10B981; line-height:1;">0</div>
+          <div style="margin-top:10px; font-size:22px; font-weight:700; color:#CBD5E1;">API v2 (v7.2) 실측 연동 완료</div>
+        </div>
+      </div>
+      <div id="s2-tagline" style="margin-top:54px; font-size:44px; font-weight:900; color:#F8FAFC;">
+        순위표에서 끝내지 말고, <span style="color:#38BDF8;">1위의 추천 공식까지 역설계하라.</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE 3: 17-27s META TWIST (FINISHED AD OUTPUT, NOT ADVICE) -->
+  <section class="scene" id="s3">
+    <div style="position:absolute; inset:0; padding:110px 96px;">
+      <div class="kicker" id="s3-kicker" style="color:#FBBF24;">FINISHED AD OUTPUT · 즉시 발행 완성본</div>
+      <div id="s3-title" style="margin-top:14px; font-size:58px; font-weight:900; color:#FFFFFF; line-height:1.18;">
+        어떻게 바꿀지 조언이 아니라,<br/><span style="color:#38BDF8;">당장 발행할 완성 광고</span>를 만듭니다.
+      </div>
+
+      <!-- BEFORE card -->
+      <div id="s3-before" style="position:absolute; left:96px; top:380px; width:760px; background:#F1ECE2; color:#475569; border:5px solid #1A120B; border-radius:20px; padding:42px; box-shadow:14px 14px 0 #1A120B;">
+        <div style="font-size:20px; font-weight:900; color:#64748B; letter-spacing:0.08em;">BEFORE · 뻔한 가이드형 보고서</div>
+        <div style="margin-top:20px; font-size:40px; font-weight:900; line-height:1.3; color:#334155;">
+          “이 키워드를 넣어보세요…”<br/>“감성 문구를 바꿔보세요…”
+        </div>
+        <div id="s3-stamp" style="position:absolute; right:-24px; top:-34px; padding:10px 30px; border:8px solid #DC2626; border-radius:14px; color:#DC2626; font-size:52px; font-weight:900; letter-spacing:0.08em; transform:rotate(-14deg) scale(2.5); opacity:0; background:rgba(255,246,229,0.92);">
+          PASS!
+        </div>
+      </div>
+
+      <!-- AFTER card -->
+      <div id="s3-after" style="position:absolute; right:96px; top:455px; width:920px; background:#EA580C; color:#FFFFFF; border:5px solid #1A120B; border-radius:24px; padding:46px; box-shadow:16px 16px 0 #000000;">
+        <div style="display:inline-block; background:#FBBF24; color:#1A120B; padding:6px 18px; border-radius:8px; font-size:20px; font-weight:900;">
+          ★ AFTER · GEO-AD PLANNER 완성 광고 결과물
+        </div>
+        <div style="margin-top:22px; font-size:35px; font-weight:900; line-height:1.38;">
+          “브랜드 로고 · 고유 철학 · GEO 팩트까지<br/>녹여낸 완성 광고 PPT 5종 + 카드뉴스 4장.<br/>수정 없이 그대로 발행하세요.”
+        </div>
+        <div style="margin-top:26px; display:flex; gap:14px;">
+          <span style="background:#1A120B; color:#FBBF24; padding:8px 16px; border-radius:8px; font-size:18px; font-weight:800;">#브랜드로고_철학</span>
+          <span style="background:#1A120B; color:#FBBF24; padding:8px 16px; border-radius:8px; font-size:18px; font-weight:800;">#즉시발행_완성본</span>
+          <span style="background:#1A120B; color:#FBBF24; padding:8px 16px; border-radius:8px; font-size:18px; font-weight:800;">#5초_원클릭</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE 4: 27-39s LIVE DEMO 1 (3D Browser + Click Ripple + Pan) -->
+  <section class="scene" id="s4">
+    <div style="position:absolute; left:80px; top:112px; width:520px;">
+      <div class="kicker" id="s4-kicker">LIVE DEMO 01 · 실시간 API 진단</div>
+      <div style="margin-top:16px; font-size:56px; font-weight:900; line-height:1.18; color:#FFFFFF;">
+        로그인 없이,<br/><span style="color:#38BDF8;">클릭 한 번에</span><br/>5초 완성.
+      </div>
+      <div id="s4-steps" style="margin-top:38px; display:flex; flex-direction:column; gap:18px;">
+        <div style="padding:18px 24px; border-radius:14px; background:rgba(37,99,235,0.22); border-left:5px solid #38BDF8; font-size:24px; font-weight:800;">01 · 원클릭 프리셋 3종 즉시 체험</div>
+        <div style="padding:18px 24px; border-radius:14px; background:rgba(15,23,42,0.8); border-left:5px solid #10B981; font-size:24px; font-weight:800;">02 · AI 6곳 실측 순위 &amp; 사각지대 진단</div>
+        <div style="padding:18px 24px; border-radius:14px; background:rgba(15,23,42,0.8); border-left:5px solid #F59E0B; font-size:24px; font-weight:800;">03 · 인라인 수치 편집 → PPT 즉시 반영</div>
+      </div>
+    </div>
+
+    <div class="device-frame" id="s4-dev1" style="left:650px; top:128px; width:1170px; height:760px;">
+      <div class="device-chrome">
+        <span class="win-dot" style="background:#EF4444;"></span>
+        <span class="win-dot" style="background:#F59E0B;"></span>
+        <span class="win-dot" style="background:#10B981;"></span>
+        <span style="margin-left:14px;">https://geo-ad-planner-ebhfprakvq-el.a.run.app</span>
+      </div>
+      <img id="s4-img" src="/assets/01_landing.png" alt="Live App" />
+      <div class="cursor-dot" id="s4-cursor"></div>
+      <div class="cursor-ripple" id="s4-ripple"></div>
+    </div>
+  </section>
+
+  <!-- SCENE 5: 39-50s PROOF OF DATA (REAL LIVE API: 0 vs 80) -->
+  <section class="scene" id="s5">
+    <img src="/assets/02_summary_proof.png" alt="" style="position:absolute; inset:0; width:1920px; height:1080px; object-fit:cover; opacity:0.16; filter:blur(2px);" />
+    <div style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:80px;">
+      <div class="kicker" style="color:#6EE7B7;">PROOF OF DATA · LLM 자가 채점 금지</div>
+      <div style="margin-top:14px; font-size:58px; font-weight:900; color:#FFFFFF; text-align:center;">
+        일반 AI 단독 vs <span style="color:#10B981;">GenRank.com 연동 GEO</span>
+      </div>
+
+      <div style="margin-top:52px; display:flex; gap:68px; align-items:center;">
+        <!-- Generic AI 0pt -->
+        <div style="width:490px; background:rgba(15,23,42,0.92); border:3px solid #475569; border-radius:28px; padding:44px; text-align:center;">
+          <div style="font-size:24px; font-weight:800; color:#94A3B8;">일반 AI 단독 기획</div>
+          <svg viewBox="0 0 260 260" width="240" height="240" style="margin:24px auto; display:block;">
+            <circle cx="130" cy="130" r="102" fill="none" stroke="#1E293B" stroke-width="22"/>
+            <text x="130" y="148" text-anchor="middle" fill="#94A3B8" font-size="78" font-weight="900">0</text>
+          </svg>
+          <div style="font-size:21px; font-weight:700; color:#64748B;">키워드 0% · 인용 도메인 0% · 근거 0건</div>
+        </div>
+
+        <div style="font-size:74px; font-weight:900; color:#6EE7B7;">→</div>
+
+        <!-- GenRank GEO 100pt (Live E2E verified) -->
+        <div style="width:560px; background:rgba(6,44,33,0.94); border:4px solid #10B981; border-radius:28px; padding:44px; text-align:center; box-shadow:0 0 70px rgba(16,185,129,0.32);">
+          <div style="font-size:23px; font-weight:800; color:#6EE7B7;">GenRank.com API v2 + Gemini 3.5 Flash-Lite</div>
+          <svg viewBox="0 0 260 260" width="240" height="240" style="margin:24px auto; display:block;">
+            <circle cx="130" cy="130" r="102" fill="none" stroke="#134E4A" stroke-width="22"/>
+            <circle id="s5-ring" cx="130" cy="130" r="102" fill="none" stroke="#10B981" stroke-width="22" stroke-linecap="round" transform="rotate(-90 130 130)" stroke-dasharray="640.88" stroke-dashoffset="640.88"/>
+            <text id="s5-score-txt" x="130" y="148" text-anchor="middle" fill="#FFFFFF" font-size="78" font-weight="900">0</text>
+          </svg>
+          <div style="font-size:20px; font-weight:800; color:#A7F3D0;">프리셋 3종·신제품 100점 · 은행(토스뱅크) 93점</div>
+        </div>
+      </div>
+
+      <div style="margin-top:44px; padding:14px 30px; border-radius:12px; background:rgba(7,11,20,0.85); border:1px solid #10B981; font-size:22px; font-weight:700; color:#E2E8F0;">
+        코드 기반 결정론적 채점 (<span style="color:#6EE7B7;">lib/metrics.ts</span>) : 키워드 40% + 인용출처 40% + 실측수치 20%
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE 6: 50-61s LIVE DEMO 2 (5-PERSONA A/B BLIND TEST) -->
+  <section class="scene" id="s6">
+    <div style="position:absolute; left:72px; top:112px; width:640px;">
+      <div class="kicker" style="color:#6EE7B7;">LIVE DEMO 02 · A/B 블라인드 테스트</div>
+      <div style="margin-top:14px; font-size:52px; font-weight:900; line-height:1.18; color:#FFFFFF;">
+        5개 소비자 페르소나가<br/>블라인드로 검증합니다.
+      </div>
+      <div style="margin-top:34px; display:flex; align-items:baseline; gap:24px;">
+        <div>
+          <div style="font-size:18px; color:#94A3B8; font-weight:700;">기존 감성 카피</div>
+          <div style="font-size:74px; font-weight:900; color:#94A3B8; line-height:1.05;">0%</div>
+        </div>
+        <div style="font-size:50px; color:#10B981; font-weight:900;">→</div>
+        <div>
+          <div style="font-size:18px; color:#6EE7B7; font-weight:700;">GEO 최적화 카피</div>
+          <div id="s6-pct" style="font-size:96px; font-weight:900; color:#10B981; line-height:1;">0%</div>
+        </div>
+      </div>
+      <div id="s6-personas" style="margin-top:30px; display:flex; flex-wrap:wrap; gap:12px;">
+        <span class="pchip" style="padding:10px 18px; border-radius:999px; background:#064E3B; border:2px solid #10B981; font-size:19px; font-weight:800; color:#A7F3D0;">✓ 성분·스펙 꼼꼼형</span>
+        <span class="pchip" style="padding:10px 18px; border-radius:999px; background:#064E3B; border:2px solid #10B981; font-size:19px; font-weight:800; color:#A7F3D0;">✓ 가성비 중시형</span>
+        <span class="pchip" style="padding:10px 18px; border-radius:999px; background:#064E3B; border:2px solid #10B981; font-size:19px; font-weight:800; color:#A7F3D0;">✓ 카테고리 입문자</span>
+        <span class="pchip" style="padding:10px 18px; border-radius:999px; background:#064E3B; border:2px solid #10B981; font-size:19px; font-weight:800; color:#A7F3D0;">✓ 브랜드 신뢰 중시형</span>
+        <span class="pchip" style="padding:10px 18px; border-radius:999px; background:#064E3B; border:2px solid #10B981; font-size:19px; font-weight:800; color:#A7F3D0;">✓ 문제 해결 급박형</span>
+      </div>
+    </div>
+
+    <div class="device-frame" id="s6-dev" style="left:760px; top:146px; width:1080px; height:700px;">
+      <div class="device-chrome">
+        <span class="win-dot" style="background:#EF4444;"></span>
+        <span class="win-dot" style="background:#F59E0B;"></span>
+        <span class="win-dot" style="background:#10B981;"></span>
+        <span style="margin-left:14px;">5-Persona Blind A/B Test · Gemini 3.5 Flash-Lite</span>
+      </div>
+      <img src="/assets/04_ab_test.png" alt="A/B Test" />
+    </div>
+  </section>
+
+  <!-- SCENE 7: 61-75s VISUAL CLIMAX (3D BRAND-AUTHENTIC FINISHED ADS CAROUSEL) -->
+  <section class="scene" id="s7">
+    <div id="s7-bg-tint" style="position:absolute; inset:0; opacity:0.35;"></div>
+    <div style="position:absolute; left:0; right:0; top:96px; text-align:center; z-index:20;">
+      <div class="kicker" id="s7-kicker" style="color:#F8FAFC;">VISUAL CLIMAX · 브랜드 로고 &amp; 철학</div>
+      <div id="s7-headline" style="margin-top:10px; font-size:54px; font-weight:900; color:#FFFFFF;">
+        로고 · 컬러 · 철학까지 <span id="s7-accent" style="color:#6EE7B7;">브랜드 그 자체로 완성.</span>
+      </div>
+    </div>
+
+    <!-- 4 Real card news squares in 3D carousel -->
+    <img id="s7-c1" src="/assets/06_card_beauty.png" alt="LABO·H" style="position:absolute; width:560px; height:560px; border-radius:26px; box-shadow:0 36px 90px rgba(0,0,0,0.65); border:3px solid rgba(255,255,255,0.28); object-fit:cover;" />
+    <img id="s7-c2" src="/assets/07_card_tech.png" alt="BESPOKE AI" style="position:absolute; width:560px; height:560px; border-radius:26px; box-shadow:0 36px 90px rgba(0,0,0,0.65); border:3px solid rgba(56,189,248,0.45); object-fit:cover;" />
+    <img id="s7-c3" src="/assets/08_card_fnb_poster.png" alt="Kelly Poster" style="position:absolute; width:560px; height:560px; border-radius:26px; box-shadow:0 36px 90px rgba(0,0,0,0.65); border:3px solid rgba(251,191,36,0.6); object-fit:cover;" />
+    <img id="s7-c4" src="/assets/09_card_fnb_coaster.png" alt="Kelly Coaster" style="position:absolute; width:560px; height:560px; border-radius:26px; box-shadow:0 36px 90px rgba(0,0,0,0.65); border:3px solid rgba(234,88,12,0.6); object-fit:cover;" />
+
+    <div id="s7-caption" style="position:absolute; left:0; right:0; bottom:112px; text-align:center; font-size:28px; font-weight:900; color:#F8FAFC; z-index:25;">
+      LABO·H · SAMSUNG BESPOKE AI · Kelly — 즉시 발행 가능한 완성 광고 5종 &amp; 카드뉴스 4장
+    </div>
+  </section>
+
+  <!-- SCENE 8: 75-85s DUAL MODE: PRODUCT SPEC + BRIEFS/KPI -->
+  <section class="scene" id="s8">
+    <div style="position:absolute; left:0; right:0; top:96px; text-align:center;">
+      <div class="kicker" style="color:#38BDF8;">DUAL MODE · 신제품 역산 &amp; 4주 KPI</div>
+      <div style="margin-top:12px; font-size:52px; font-weight:900; color:#FFFFFF;">
+        출시 전 신제품도 AI 1위 조건으로 역산 · 실행까지 연결
+      </div>
+    </div>
+    <div class="device-frame" id="s8-left" style="left:72px; top:258px; width:860px; height:570px;">
+      <div class="device-chrome"><span class="win-dot" style="background:#10B981;"></span><span style="margin-left:8px;">신제품 스펙 기획 모드 (브랜드명 불필요)</span></div>
+      <img src="/assets/10_product_mode.png" alt="Product Mode" />
+    </div>
+    <div class="device-frame" id="s8-right" style="left:988px; top:258px; width:860px; height:570px;">
+      <div class="device-chrome"><span class="win-dot" style="background:#38BDF8;"></span><span style="margin-left:8px;">인용 도메인 브리프(.go.kr 교차 검증) &amp; 4주 KPI</span></div>
+      <img src="/assets/05_briefs_kpi.png" alt="Briefs & KPI" />
+    </div>
+  </section>
+
+  <!-- SCENE 9: 85-93s LIVE API E2E TEST RESULTS (REPLACED RUBRIC & ROADMAP) -->
+  <section class="scene" id="s9">
+    <div style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:88px 130px 104px;">
+      <div class="kicker" style="color:#6EE7B7;">LIVE API E2E VERIFICATION · 2026.12.20 (v7.2)</div>
+      <div style="margin-top:12px; font-size:48px; font-weight:900; color:#FFFFFF; text-align:center;">
+        GenRank.com API v2 + <span style="color:#38BDF8;">Gemini 3.5 Flash-Lite</span> 실측 검증 완료
+      </div>
+      <div id="s9-grid" style="margin-top:34px; width:100%; display:flex; flex-direction:column; gap:14px;">
+        <div class="rcard" style="display:flex; align-items:center; justify-content:space-between; background:#0F172A; border:2px solid #059669; border-radius:16px; padding:18px 30px;">
+          <div>
+            <span style="font-size:24px; font-weight:900; color:#FFFFFF;">탈모 샴푸 · 라보에이치 (#7)</span>
+            <span style="margin-left:18px; font-size:19px; font-weight:700; color:#94A3B8;">AI 6곳 · 키워드 100% · 인용 100% · 9.0s</span>
+          </div>
+          <span style="background:#059669; color:#FFFFFF; padding:8px 20px; border-radius:999px; font-size:20px; font-weight:900;">PoD 0 → 100점</span>
+        </div>
+        <div class="rcard" style="display:flex; align-items:center; justify-content:space-between; background:#0F172A; border:2px solid #2563EB; border-radius:16px; padding:18px 30px;">
+          <div>
+            <span style="font-size:24px; font-weight:900; color:#FFFFFF;">로봇청소기 · 비스포크 AI 스팀 울트라 (#6)</span>
+            <span style="margin-left:18px; font-size:19px; font-weight:700; color:#94A3B8;">광고 9.2s · 신제품 6.4s · 키워드·인용 100%</span>
+          </div>
+          <span style="background:#2563EB; color:#FFFFFF; padding:8px 20px; border-radius:999px; font-size:20px; font-weight:900;">PoD 0 → 100점</span>
+        </div>
+        <div class="rcard" style="display:flex; align-items:center; justify-content:space-between; background:#0F172A; border:2px solid #EA580C; border-radius:16px; padding:18px 30px;">
+          <div>
+            <span style="font-size:24px; font-weight:900; color:#FFFFFF;">국산 맥주 · 켈리 (#23)</span>
+            <span style="margin-left:18px; font-size:19px; font-weight:700; color:#94A3B8;">AI 6곳 · 키워드 100% · 인용 100% · 9.7s</span>
+          </div>
+          <span style="background:#EA580C; color:#FFFFFF; padding:8px 20px; border-radius:999px; font-size:20px; font-weight:900;">PoD 0 → 100점</span>
+        </div>
+        <div class="rcard" style="display:flex; align-items:center; justify-content:space-between; background:#0F172A; border:2px solid #38BDF8; border-radius:16px; padding:18px 30px;">
+          <div>
+            <span style="font-size:24px; font-weight:900; color:#FFFFFF;">은행 · 토스뱅크 (임의 신규 검색)</span>
+            <span style="margin-left:18px; font-size:19px; font-weight:700; color:#94A3B8;">services-financial-banks · 인용 100% · 10.1s</span>
+          </div>
+          <span style="background:#0284C7; color:#FFFFFF; padding:8px 20px; border-radius:999px; font-size:20px; font-weight:900;">PoD 0 → 93점</span>
+        </div>
+        <div class="rcard" style="display:flex; align-items:center; justify-content:space-between; background:linear-gradient(90deg,#064E3B,#0F172A); border:2px solid #10B981; border-radius:16px; padding:18px 30px;">
+          <div>
+            <span style="font-size:24px; font-weight:900; color:#A7F3D0;">5인 블라인드 A/B 테스트 (Gemini 3.5 Flash-Lite)</span>
+            <span style="margin-left:18px; font-size:19px; font-weight:700; color:#E2E8F0;">라보에이치 실생성 카피 대조 · 2.2s</span>
+          </div>
+          <span style="background:#10B981; color:#052E16; padding:8px 20px; border-radius:999px; font-size:20px; font-weight:900;">0% → 100% (+100%p)</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE 10: 93-100s OUTRO CTA -->
+  <section class="scene" id="s10">
+    <div style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center;">
+      <div style="font-size:24px; font-weight:800; letter-spacing:0.24em; color:#38BDF8;">LIVE DEPLOYED SERVICE</div>
+      <div id="s10-logo" style="margin-top:18px; font-size:108px; font-weight:900; letter-spacing:-0.03em; color:#FFFFFF; text-shadow:0 0 70px rgba(37,99,235,0.65);">
+        GEO-Ad Planner v2
+      </div>
+      <div style="margin-top:24px; padding:18px 42px; border-radius:999px; background:#FFFFFF; color:#070B14; font-size:30px; font-weight:900; box-shadow:0 20px 60px rgba(56,189,248,0.35);">
+        geo-ad-planner-ebhfprakvq-el.a.run.app
+      </div>
+      <div style="margin-top:44px; font-size:34px; font-weight:900; color:#6EE7B7;">
+        출처: GenRank.com
+      </div>
+      <div style="margin-top:16px; font-size:24px; font-weight:700; color:#94A3B8;">
+        #젠랭크  #GenRank  #AI추천최적화  ·  GenRank.com 개발·영상 공모전 2027
+      </div>
+    </div>
+  </section>
+
+  <div class="subtitle-bar" id="subtitle-bar"></div>
+  <div id="flash-overlay"></div>
+  <div id="progress-track"><div id="progress-fill"></div></div>
+</div>
+
+<script>
+const SCENES = [
+  { id: 's1', start: 0, end: 8, tag: '01 / 10 · HOOK', sub: 'AI 추천 시대, 순위 밖 브랜드는 소비자의 후보군조차 오르지 못합니다.', color: '#EF4444' },
+  { id: 's2', start: 8, end: 17, tag: '02 / 10 · GENRANK.COM', sub: 'AI 6곳 · 주간 질문 6,549개 · 카테고리 561개 실측 인덱스 (출처: GenRank.com)', color: '#38BDF8' },
+  { id: 's3', start: 17, end: 27, tag: '03 / 10 · FINISHED ADS', sub: '어떻게 바꿀지 조언이 아니라, 브랜드 로고와 철학이 담긴 완성 광고를 바로 뽑아냅니다.', color: '#EA580C' },
+  { id: 's4', start: 27, end: 39, tag: '04 / 10 · LIVE DEMO 01', sub: '실제 배포 화면 시연: 로그인 없이 원클릭으로 AI 6곳 진단·완성 시안 추출', color: '#2563EB' },
+  { id: 's5', start: 39, end: 50, tag: '05 / 10 · PROOF OF DATA', sub: 'LLM 자가 채점 금지: 코드 기반 매칭으로 일반 AI 0점 vs 실 API 연동 93~100점 증명', color: '#10B981' },
+  { id: 's6', start: 50, end: 61, tag: '06 / 10 · A/B BLIND TEST', sub: 'Gemini 3.5 Flash-Lite 5인 블라인드 검증 — 기존 0%에서 GEO 100%(+100%p) 상승', color: '#10B981' },
+  { id: 's7', start: 61, end: 75, tag: '07 / 10 · BRAND CREATIVES', sub: 'LABO·H 두피 스킨케어 · SAMSUNG BESPOKE AI 스팀 위생 · Kelly 더블 임팩트 완성 광고', color: '#F59E0B' },
+  { id: 's8', start: 75, end: 85, tag: '08 / 10 · DUAL MODE & KPI', sub: '출시 전 신제품 스펙 역산(PoD 0→100점) + 인용 도메인 브리프 + 4주 추적 KPI까지 올인원', color: '#38BDF8' },
+  { id: 's9', start: 85, end: 93, tag: '09 / 10 · LIVE API TEST', sub: '프리셋 3종 + 임의 카테고리(은행/토스뱅크) + 5인 A/B 테스트까지 실 API 라이브 검증 완료', color: '#6EE7B7' },
+  { id: 's10', start: 93, end: 100, tag: '10 / 10 · LIVE DEMO URL', sub: '지금 바로 geo-ad-planner-ebhfprakvq-el.a.run.app 에서 직접 체험하세요!', color: '#38BDF8' },
+];
+const CUTS = [8, 17, 27, 39, 50, 61, 75, 85, 93];
+
+const canvas = document.getElementById('bg-canvas');
+const ctx = canvas.getContext('2d');
+
+function clamp(v, a = 0, b = 1) { return Math.max(a, Math.min(b, v)); }
+function easeOutCubic(x) { return 1 - Math.pow(1 - clamp(x), 3); }
+function easeOutBack(x) {
+  const t = clamp(x);
+  const c1 = 1.70158, c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+}
+function lerp(a, b, t) { return a + (b - a) * clamp(t); }
+
+function drawBg(t, accentHex) {
+  ctx.clearRect(0, 0, 1920, 1080);
+  // Rich dark radial base
+  const g = ctx.createRadialGradient(960 + Math.sin(t * 0.45) * 240, 420 + Math.cos(t * 0.35) * 120, 60, 960, 540, 1300);
+  g.addColorStop(0, accentHex + '38');
+  g.addColorStop(0.55, '#0B1222');
+  g.addColorStop(1, '#050811');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 1920, 1080);
+
+  // Subtle moving coordinate grid
+  ctx.strokeStyle = 'rgba(148,163,184,0.06)';
+  ctx.lineWidth = 1;
+  const offX = (t * 28) % 96;
+  const offY = (t * 18) % 96;
+  ctx.beginPath();
+  for (let x = -96; x < 2016; x += 96) {
+    ctx.moveTo(x + offX, 0); ctx.lineTo(x + offX, 1080);
+  }
+  for (let y = -96; y < 1176; y += 96) {
+    ctx.moveTo(0, y + offY); ctx.lineTo(1920, y + offY);
+  }
+  ctx.stroke();
+
+  // Floating geometric light particles (deterministic)
+  for (let i = 0; i < 28; i++) {
+    const px = ((i * 197.3 + t * (14 + (i % 5) * 7)) % 2040) - 60;
+    const py = ((i * 113.7 + Math.sin(t * 0.8 + i) * 55 + 1080) % 1080);
+    const r = 1.6 + (i % 4) * 1.4;
+    ctx.fillStyle = i % 3 === 0 ? accentHex + 'AA' : 'rgba(255,255,255,0.28)';
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+window.__renderAt = function(t) {
+  t = clamp(t, 0, 100);
+  let active = SCENES[0];
+  for (const sc of SCENES) {
+    if (t >= sc.start && (t < sc.end || sc.id === 's10')) { active = sc; break; }
+  }
+  const local = t - active.start;
+  const dur = active.end - active.start;
+
+  // Toggle active scene
+  for (const sc of SCENES) {
+    document.getElementById(sc.id).classList.toggle('active', sc.id === active.id);
+  }
+
+  // Dynamic background color for visual climax
+  let bgHex = active.color;
+  if (active.id === 's7') {
+    if (local < 4.5) bgHex = '#059669';
+    else if (local < 9.0) bgHex = '#2563EB';
+    else bgHex = '#EA580C';
+  }
+  drawBg(t, bgHex);
+
+  // HUD updates
+  document.getElementById('hud-scene-tag').textContent = active.tag;
+  document.getElementById('hud-dot').style.background = bgHex;
+  document.getElementById('hud-dot').style.boxShadow = `0 0 18px ${bgHex}`;
+  document.getElementById('subtitle-bar').textContent = active.sub;
+  document.getElementById('progress-fill').style.width = `${t}%`;
+
+  // Transition flash on scene cuts
+  let flash = 0;
+  for (const c of CUTS) {
+    const d = Math.abs(t - c);
+    if (d < 0.16) flash = Math.max(flash, (1 - d / 0.16) * 0.48);
+  }
+  document.getElementById('flash-overlay').style.opacity = flash.toFixed(3);
+
+  // Scene 1 animations
+  if (active.id === 's1') {
+    const q = '“요즘 탈모 샴푸 뭐가 제일 좋아?”';
+    const chars = Math.floor(clamp(local / 1.8) * q.length);
+    document.getElementById('s1-typed').textContent = q.slice(0, chars) + (local < 2.2 && Math.floor(t * 4) % 2 === 0 ? '|' : '');
+    const rep = easeOutBack((local - 2.0) / 0.7);
+    document.getElementById('s1-reply').style.opacity = clamp((local - 2.0) / 0.45);
+    document.getElementById('s1-reply').style.transform = `translateY(${(1 - clamp((local - 2.0) / 0.6)) * 36}px) scale(${0.92 + 0.08 * rep})`;
+    document.getElementById('s1-hook-title').style.opacity = clamp((local - 3.6) / 0.6);
+    document.getElementById('s1-hook-title').style.transform = `translateY(${(1 - easeOutCubic((local - 3.6) / 0.7)) * 32}px)`;
+    document.getElementById('s1-chat').style.transform = `scale(${lerp(0.95, 1.0, easeOutCubic(local / 0.9))})`;
+  }
+
+  // Scene 2 animations
+  if (active.id === 's2') {
+    const e1 = easeOutCubic(local / 2.2);
+    document.getElementById('s2-n1').textContent = Math.round(6 * e1);
+    document.getElementById('s2-n2').textContent = Math.round(6549 * e1).toLocaleString('ko-KR');
+    document.getElementById('s2-n3').textContent = Math.round(561 * e1);
+    document.getElementById('s2-logo').style.transform = `scale(${lerp(0.86, 1.0, easeOutBack(local / 0.9))})`;
+    document.getElementById('s2-stats').style.opacity = clamp((local - 0.5) / 0.5);
+    document.getElementById('s2-tagline').style.opacity = clamp((local - 2.8) / 0.6);
+    document.getElementById('s2-tagline').style.transform = `translateY(${(1 - easeOutCubic((local - 2.8) / 0.6)) * 28}px)`;
+  }
+
+  // Scene 3 animations (Meta twist + PASS stamp slam)
+  if (active.id === 's3') {
+    const be = easeOutCubic(local / 0.8);
+    document.getElementById('s3-before').style.transform = `rotate(-2.5deg) translateX(${(1 - be) * -220}px)`;
+    document.getElementById('s3-before').style.opacity = be;
+    // Stamp slam at local = 2.6s
+    const st = clamp((local - 2.6) / 0.25);
+    document.getElementById('s3-stamp').style.opacity = local > 2.6 ? 1 : 0;
+    document.getElementById('s3-stamp').style.transform = `rotate(-14deg) scale(${lerp(2.6, 1.0, easeOutCubic(st))})`;
+    // After card swoops in at local = 4.0s
+    const af = easeOutBack((local - 4.0) / 0.65);
+    document.getElementById('s3-after').style.opacity = clamp((local - 4.0) / 0.35);
+    document.getElementById('s3-after').style.transform = `rotate(1.2deg) translateY(${(1 - clamp((local - 4.0) / 0.6)) * 180}px) scale(${0.88 + 0.12 * af})`;
+  }
+
+  // Scene 4 animations (3D Browser Demo + Cursor Click Ripple + Image Switch)
+  if (active.id === 's4') {
+    const rotY = lerp(-16, -6, easeOutCubic(local / dur));
+    const rotX = lerp(8, 2, easeOutCubic(local / dur));
+    const scale = lerp(0.92, 1.02, easeOutCubic(local / dur));
+    document.getElementById('s4-dev1').style.transform = `rotateY(${rotY}deg) rotateX(${rotX}deg) scale(${scale})`;
+
+    const imgEl = document.getElementById('s4-img');
+    const targetSrc = local < 2.3 ? '/assets/01_landing.png' : (local < 6.4 ? '/assets/02_summary_proof.png' : '/assets/03_models_copy.png');
+    if (imgEl.getAttribute('src') !== targetSrc) imgEl.setAttribute('src', targetSrc);
+
+    // Cursor animation
+    const cur = document.getElementById('s4-cursor');
+    const rip = document.getElementById('s4-ripple');
+    let cx = lerp(180, 320, clamp(local / 1.9));
+    let cy = lerp(160, 410, clamp(local / 1.9));
+    if (local > 2.4) {
+      cx = lerp(320, 740, clamp((local - 2.4) / 2.8));
+      cy = lerp(410, 290, clamp((local - 2.4) / 2.8));
+    }
+    cur.style.left = `${cx}px`; cur.style.top = `${cy}px`;
+    const showRipple = (local >= 2.0 && local < 2.75) || (local >= 5.5 && local < 6.25);
+    if (showRipple) {
+      const rp = local < 3 ? (local - 2.0) / 0.75 : (local - 5.5) / 0.75;
+      rip.style.left = `${cx}px`; rip.style.top = `${cy}px`;
+      rip.style.opacity = (1 - rp).toFixed(2);
+      rip.style.transform = `scale(${1 + rp * 3.8})`;
+    } else {
+      rip.style.opacity = '0';
+    }
+  }
+
+  // Scene 5 animations (Proof of Data Ring 0 -> 100)
+  if (active.id === 's5') {
+    const p = easeOutCubic((local - 0.8) / 5.2);
+    const val = Math.round(100 * p);
+    const c = 640.88;
+    document.getElementById('s5-ring').setAttribute('stroke-dashoffset', (c * (1 - p)).toFixed(2));
+    document.getElementById('s5-score-txt').textContent = String(val);
+  }
+
+  // Scene 6 animations (A/B Test 0% -> 100% + persona pop-in)
+  if (active.id === 's6') {
+    const p = easeOutCubic((local - 0.8) / 4.2);
+    document.getElementById('s6-pct').textContent = `${Math.round(lerp(0, 100, p))}%`;
+    document.getElementById('s6-dev').style.transform = `rotateY(${lerp(-14, -5, p)}deg) rotateX(2deg)`;
+    document.querySelectorAll('#s6-personas .pchip').forEach((el, i) => {
+      const show = easeOutBack((local - 1.2 - i * 0.45) / 0.4);
+      el.style.opacity = clamp((local - 1.2 - i * 0.45) / 0.25);
+      el.style.transform = `scale(${0.75 + 0.25 * show})`;
+    });
+  }
+
+  // Scene 7 animations (3D Creative Carousel Climax)
+  if (active.id === 's7') {
+    const cards = [
+      document.getElementById('s7-c1'),
+      document.getElementById('s7-c2'),
+      document.getElementById('s7-c3'),
+      document.getElementById('s7-c4'),
+    ];
+    const phase = (local / dur) * 3.0; // 0 -> 3 focus sweep
+    cards.forEach((card, i) => {
+      const dist = i - phase;
+      const x = 960 - 280 + dist * 560;
+      const y = 265 + Math.abs(dist) * 28;
+      const z = -Math.abs(dist) * 220;
+      const ry = clamp(dist * -22, -45, 45);
+      const sc = clamp(1.06 - Math.abs(dist) * 0.2, 0.65, 1.06);
+      const op = clamp(1.0 - Math.abs(dist) * 0.35, 0.22, 1.0);
+      card.style.left = `${x}px`;
+      card.style.top = `${y}px`;
+      card.style.opacity = op.toFixed(3);
+      card.style.zIndex = String(Math.round(30 - Math.abs(dist) * 10));
+      card.style.transform = `translateZ(${z}px) rotateY(${ry}deg) scale(${sc})`;
+    });
+    const tint = document.getElementById('s7-bg-tint');
+    tint.style.background = local < 4.5
+      ? 'radial-gradient(circle at 50% 50%, #10B981, transparent 68%)'
+      : local < 9.0
+        ? 'radial-gradient(circle at 50% 50%, #2563EB, transparent 68%)'
+        : 'radial-gradient(circle at 50% 50%, #EA580C, transparent 68%)';
+    document.getElementById('s7-accent').style.color = local < 4.5 ? '#6EE7B7' : local < 9.0 ? '#60A5FA' : '#FBBF24';
+  }
+
+  // Scene 8 animations (Dual Mode split entrance)
+  if (active.id === 's8') {
+    const e = easeOutCubic(local / 1.0);
+    document.getElementById('s8-left').style.transform = `translateX(${(1 - e) * -140}px) rotateY(8deg)`;
+    document.getElementById('s8-right').style.transform = `translateX(${(1 - e) * 140}px) rotateY(-8deg)`;
+  }
+
+  // Scene 9 animations (Staggered rubric cards)
+  if (active.id === 's9') {
+    document.querySelectorAll('#s9-grid .rcard').forEach((el, i) => {
+      const e = easeOutCubic((local - i * 0.35) / 0.55);
+      el.style.opacity = e;
+      el.style.transform = `translateY(${(1 - e) * 40}px)`;
+    });
+  }
+
+  // Scene 10 animations (Outro zoom settle)
+  if (active.id === 's10') {
+    const e = easeOutCubic(local / 1.2);
+    document.getElementById('s10-logo').style.transform = `scale(${lerp(0.88, 1.0, e)})`;
+    document.getElementById('s10-logo').style.opacity = e;
+  }
+};
+
+// Default frame for static open
+window.__renderAt(0.0);
+</script>
+</body>
+</html>
