@@ -4,13 +4,15 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   ArrowUpRight,
+  CheckCircle2,
   Database,
+  KeyRound,
   Layers,
+  Loader2,
   Megaphone,
   RefreshCw,
   Search,
   Sparkles,
-  Zap,
 } from 'lucide-react';
 import { DEMO_PRESETS, PRODUCT_PRESETS } from '@/lib/presets';
 import { ALERT_CRIMSON, getCategoryTheme } from '@/lib/theme';
@@ -21,6 +23,7 @@ import type {
   ProductPreset,
 } from '@/lib/types';
 import { AbBlindTestSection } from './AbBlindTestSection';
+import { ApiKeysModal } from './ApiKeysModal';
 import { AssetStudioBar } from './AssetStudioBar';
 import { CardNewsModal } from './CardNewsModal';
 import { ContentBriefSection } from './ContentBriefSection';
@@ -33,20 +36,62 @@ import { ProofOfDataSection } from './ProofOfDataSection';
 import { ProRoadmapModal } from './ProRoadmapModal';
 import { RankingComparison } from './RankingComparison';
 
+interface BrandSuggestion {
+  id: string;
+  slug: string;
+  name: string;
+  categoryKey: string;
+  categoryNameKo: string;
+  inclusionRate4w: number | null;
+}
+
+interface CategorySuggestion {
+  key: string;
+  nameKo: string;
+  brands: number;
+  leaders: string[];
+}
+
+const SESSION_GENRANK_KEY = 'geo_byok_genrank';
+const SESSION_GEMINI_KEY = 'geo_byok_gemini';
+
 export function GeoPlannerClient() {
   const [plannerMode, setPlannerMode] = useState<PlannerMode>('ad');
   const [category, setCategory] = useState('');
   const [myBrand, setMyBrand] = useState('');
+  const [selectedCategoryKey, setSelectedCategoryKey] = useState<string | undefined>(undefined);
+  const [selectedCategoryMeta, setSelectedCategoryMeta] = useState<string | null>(null);
+  const [selectedEntityId, setSelectedEntityId] = useState<string | undefined>(undefined);
+  const [selectedBrandMeta, setSelectedBrandMeta] = useState<string | null>(null);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStage, setLoadingStage] = useState<0 | 1 | 2>(0);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [result, setResult] = useState<GEOPlanResponse | null>(null);
   const [cardNewsOpen, setCardNewsOpen] = useState(false);
   const [proModalOpen, setProModalOpen] = useState(false);
+  const [apiModalOpen, setApiModalOpen] = useState(false);
+
+  const [serverGenRankConfigured, setServerGenRankConfigured] = useState(false);
+  const [serverGeminiConfigured, setServerGeminiConfigured] = useState(false);
+  const [genRankApiKey, setGenRankApiKey] = useState('');
+  const [geminiApiKey, setGeminiApiKey] = useState('');
+
+  const [catSuggestions, setCatSuggestions] = useState<CategorySuggestion[]>([]);
+  const [catSuggestLoading, setCatSuggestLoading] = useState(false);
+  const [catDropdownOpen, setCatDropdownOpen] = useState(false);
+  const [brandSuggestions, setBrandSuggestions] = useState<BrandSuggestion[]>([]);
+  const [brandSuggestLoading, setBrandSuggestLoading] = useState(false);
+  const [brandDropdownOpen, setBrandDropdownOpen] = useState(false);
+  const [searchNotice, setSearchNotice] = useState<string | null>(null);
 
   const stageTimersRef = useRef<number[]>([]);
   const resultRef = useRef<HTMLDivElement | null>(null);
+  const formWrapRef = useRef<HTMLFormElement | null>(null);
+
+  const canLiveSearch = serverGenRankConfigured || Boolean(genRankApiKey.trim());
+  const canLiveGemini = serverGeminiConfigured || Boolean(geminiApiKey.trim());
 
   const clearStageTimers = () => {
     for (const id of stageTimersRef.current) {
@@ -56,16 +101,140 @@ export function GeoPlannerClient() {
   };
 
   useEffect(() => {
+    try {
+      setGenRankApiKey(window.sessionStorage.getItem(SESSION_GENRANK_KEY) || '');
+      setGeminiApiKey(window.sessionStorage.getItem(SESSION_GEMINI_KEY) || '');
+    } catch {
+      // ignore storage errors
+    }
+    fetch('/api/status')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data) {
+          setServerGenRankConfigured(Boolean(data.serverGenRankConfigured));
+          setServerGeminiConfigured(Boolean(data.serverGeminiConfigured));
+        }
+      })
+      .catch(() => undefined);
+
     return () => clearStageTimers();
   }, []);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (formWrapRef.current && !formWrapRef.current.contains(e.target as Node)) {
+        setCatDropdownOpen(false);
+        setBrandDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  useEffect(() => {
+    const q = category.trim();
+    if (!canLiveSearch || !catDropdownOpen || q.length < 2 || selectedCategoryKey) {
+      if (q.length < 2) setCatSuggestions([]);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setCatSuggestLoading(true);
+      setSearchNotice(null);
+      try {
+        const headers: Record<string, string> = {};
+        if (genRankApiKey.trim()) headers['x-genrank-api-key'] = genRankApiKey.trim();
+        const res = await fetch(
+          `/api/genrank/search?type=category&q=${encodeURIComponent(q)}`,
+          { headers }
+        );
+        const data = await res.json();
+        if (data.available) {
+          setCatSuggestions(Array.isArray(data.items) ? data.items : []);
+        } else {
+          setCatSuggestions([]);
+          if (data.reason === 'RATE_LIMITED') {
+            setSearchNotice('GenRank 요청 한도(분/일)에 도달했습니다. 잠시 후 다시 시도하세요.');
+          }
+        }
+      } catch {
+        setCatSuggestions([]);
+      } finally {
+        setCatSuggestLoading(false);
+      }
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [category, canLiveSearch, catDropdownOpen, selectedCategoryKey, genRankApiKey]);
+
+  useEffect(() => {
+    const q = myBrand.trim();
+    if (
+      plannerMode !== 'ad' ||
+      !canLiveSearch ||
+      !brandDropdownOpen ||
+      q.length < 2 ||
+      selectedEntityId
+    ) {
+      if (q.length < 2) setBrandSuggestions([]);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setBrandSuggestLoading(true);
+      setSearchNotice(null);
+      try {
+        const headers: Record<string, string> = {};
+        if (genRankApiKey.trim()) headers['x-genrank-api-key'] = genRankApiKey.trim();
+        const res = await fetch(
+          `/api/genrank/search?type=brand&q=${encodeURIComponent(q)}`,
+          { headers }
+        );
+        const data = await res.json();
+        if (data.available) {
+          setBrandSuggestions(Array.isArray(data.items) ? data.items : []);
+        } else {
+          setBrandSuggestions([]);
+          if (data.reason === 'RATE_LIMITED') {
+            setSearchNotice('GenRank 요청 한도(분/일)에 도달했습니다. 잠시 후 다시 시도하세요.');
+          }
+        }
+      } catch {
+        setBrandSuggestions([]);
+      } finally {
+        setBrandSuggestLoading(false);
+      }
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [myBrand, plannerMode, canLiveSearch, brandDropdownOpen, selectedEntityId, genRankApiKey]);
+
+  const handleSaveApiKeys = (keys: { genRankKey: string; geminiKey: string }) => {
+    setGenRankApiKey(keys.genRankKey);
+    setGeminiApiKey(keys.geminiKey);
+    setSearchNotice(null);
+    setError(null);
+    setErrorCode(null);
+    try {
+      if (keys.genRankKey) window.sessionStorage.setItem(SESSION_GENRANK_KEY, keys.genRankKey);
+      else window.sessionStorage.removeItem(SESSION_GENRANK_KEY);
+      if (keys.geminiKey) window.sessionStorage.setItem(SESSION_GEMINI_KEY, keys.geminiKey);
+      else window.sessionStorage.removeItem(SESSION_GEMINI_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const switchMode = (nextMode: PlannerMode) => {
     if (nextMode === plannerMode) return;
     setPlannerMode(nextMode);
     setActivePresetId(null);
+    setSelectedCategoryKey(undefined);
+    setSelectedCategoryMeta(null);
+    setSelectedEntityId(undefined);
+    setSelectedBrandMeta(null);
     setError(null);
+    setErrorCode(null);
     setResult(null);
     setCardNewsOpen(false);
+    setCatDropdownOpen(false);
+    setBrandDropdownOpen(false);
   };
 
   const runAnalysis = async (params: {
@@ -73,6 +242,8 @@ export function GeoPlannerClient() {
     category: string;
     myBrand?: string;
     presetId?: string;
+    categoryKey?: string;
+    entityId?: string;
     forceRefresh?: boolean;
   }) => {
     const cleanCategory = params.category.trim();
@@ -80,15 +251,20 @@ export function GeoPlannerClient() {
 
     if (!cleanCategory) {
       setError('카테고리를 입력해 주세요.');
+      setErrorCode(null);
       return;
     }
     if (params.mode === 'ad' && !cleanBrand) {
       setError('내 브랜드명을 입력해 주세요.');
+      setErrorCode(null);
       return;
     }
 
     clearStageTimers();
     setError(null);
+    setErrorCode(null);
+    setCatDropdownOpen(false);
+    setBrandDropdownOpen(false);
     setIsLoading(true);
     setLoadingStage(0);
 
@@ -100,14 +276,20 @@ export function GeoPlannerClient() {
     const startedAt = Date.now();
 
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (genRankApiKey.trim()) headers['x-genrank-api-key'] = genRankApiKey.trim();
+      if (geminiApiKey.trim()) headers['x-gemini-api-key'] = geminiApiKey.trim();
+
       const response = await fetch('/api/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           mode: params.mode,
           category: cleanCategory,
           myBrand: params.mode === 'ad' ? cleanBrand : undefined,
           presetId: params.presetId,
+          categoryKey: params.categoryKey,
+          entityId: params.entityId,
           forceRefresh: params.forceRefresh,
         }),
       });
@@ -121,6 +303,9 @@ export function GeoPlannerClient() {
       }
 
       if (!response.ok) {
+        if (payload?.code === 'LIVE_API_KEY_REQUIRED') {
+          setErrorCode('LIVE_API_KEY_REQUIRED');
+        }
         const apiError =
           typeof payload?.error === 'string'
             ? payload.error
@@ -159,6 +344,10 @@ export function GeoPlannerClient() {
   const handleAdPresetClick = (preset: DemoPreset) => {
     setCategory(preset.category);
     setMyBrand(preset.myBrand);
+    setSelectedCategoryKey(undefined);
+    setSelectedCategoryMeta(null);
+    setSelectedEntityId(undefined);
+    setSelectedBrandMeta(null);
     setActivePresetId(preset.id);
     void runAnalysis({
       mode: 'ad',
@@ -171,6 +360,10 @@ export function GeoPlannerClient() {
   const handleProductPresetClick = (preset: ProductPreset) => {
     setCategory(preset.category);
     setMyBrand('');
+    setSelectedCategoryKey(undefined);
+    setSelectedCategoryMeta(null);
+    setSelectedEntityId(undefined);
+    setSelectedBrandMeta(null);
     setActivePresetId(preset.id);
     void runAnalysis({
       mode: 'product',
@@ -182,25 +375,33 @@ export function GeoPlannerClient() {
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (plannerMode === 'product') {
-      const matched = PRODUCT_PRESETS.find((p) => p.category === category.trim());
+      const matched = selectedCategoryKey
+        ? undefined
+        : PRODUCT_PRESETS.find((p) => p.category === category.trim());
       setActivePresetId(matched?.id ?? null);
       void runAnalysis({
         mode: 'product',
         category,
         presetId: matched?.id,
+        categoryKey: selectedCategoryKey,
       });
       return;
     }
 
-    const matchingPreset = DEMO_PRESETS.find(
-      (p) => p.category === category.trim() && p.myBrand === myBrand.trim()
-    );
+    const matchingPreset =
+      selectedCategoryKey || selectedEntityId
+        ? undefined
+        : DEMO_PRESETS.find(
+            (p) => p.category === category.trim() && p.myBrand === myBrand.trim()
+          );
     setActivePresetId(matchingPreset?.id ?? null);
     void runAnalysis({
       mode: 'ad',
       category,
       myBrand,
       presetId: matchingPreset?.id,
+      categoryKey: selectedCategoryKey,
+      entityId: selectedEntityId,
     });
   };
 
@@ -258,11 +459,28 @@ export function GeoPlannerClient() {
             </div>
           </div>
 
-          <div className="hidden items-center gap-2 text-xs sm:flex">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-1.5 font-semibold text-[#334155]">
-              <Zap className="h-3.5 w-3.5 text-[#0B0F19]" />
-              로그인 없이 바로 체험
+          <div className="flex items-center gap-2 text-xs">
+            <span
+              className={`hidden items-center gap-1.5 rounded-full border px-3 py-1.5 font-semibold sm:inline-flex ${
+                canLiveSearch && canLiveGemini
+                  ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                  : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]'
+              }`}
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              {canLiveSearch && canLiveGemini
+                ? '실시간 API 연결됨'
+                : '프리셋 검증 스냅샷'}
             </span>
+            <button
+              id="btn-api-settings"
+              type="button"
+              onClick={() => setApiModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#0B0F19] bg-[#0B0F19] px-3.5 py-1.5 font-bold text-white transition-colors hover:bg-[#1E293B]"
+            >
+              <KeyRound className="h-3.5 w-3.5 text-[#6EE7B7]" />
+              <span>실시간 API 키 연결</span>
+            </button>
           </div>
         </div>
       </header>
@@ -448,45 +666,169 @@ export function GeoPlannerClient() {
             </div>
           </div>
 
-          {/* Sleek Direct Input Bar */}
+          {/* Sleek Direct Input Bar with Live GenRank Autocomplete */}
           <form
+            ref={formWrapRef}
             onSubmit={handleFormSubmit}
             className="editorial-card p-5 sm:p-6"
           >
             <div className="grid gap-3.5 md:grid-cols-12 md:items-end">
-              <div className={plannerMode === 'ad' ? 'md:col-span-4' : 'md:col-span-9'}>
-                <label
-                  htmlFor="input-category"
-                  className="mb-2 block text-[12.5px] font-bold text-[#1E293B]"
-                >
-                  카테고리 {plannerMode === 'product' && <span className="font-medium text-[#64748B]">(브랜드명 없이 신제품 스펙 역산)</span>}
-                </label>
-                <input
-                  id="input-category"
-                  type="text"
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  placeholder="예: 탈모 샴푸, 로봇청소기, 국산 맥주"
-                  className="w-full rounded-xl border border-[#DCE3EC] bg-[#F8FAFC] px-4 py-3 text-[14px] font-medium text-[#0B0F19] placeholder:text-[#94A3B8] transition-all focus:border-[#0B0F19] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#0B0F19]/5"
-                />
+              <div className={`relative ${plannerMode === 'ad' ? 'md:col-span-4' : 'md:col-span-9'}`}>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="input-category"
+                    className="block text-[12.5px] font-bold text-[#1E293B]"
+                  >
+                    카테고리 {plannerMode === 'product' && <span className="font-medium text-[#64748B]">(브랜드명 없이 신제품 스펙 역산)</span>}
+                  </label>
+                  {selectedCategoryMeta && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10.5px] font-bold text-[#047857]">
+                      <CheckCircle2 className="h-3 w-3" />
+                      {selectedCategoryMeta}
+                    </span>
+                  )}
+                </div>
+                <div className="relative">
+                  <input
+                    id="input-category"
+                    type="text"
+                    value={category}
+                    onFocus={() => setCatDropdownOpen(true)}
+                    onChange={(e) => {
+                      setCategory(e.target.value);
+                      setSelectedCategoryKey(undefined);
+                      setSelectedCategoryMeta(null);
+                      setCatDropdownOpen(true);
+                    }}
+                    placeholder={
+                      canLiveSearch
+                        ? '예: 선크림, 공기청정기, 탈모 샴푸 (실시간 검색)'
+                        : '예: 탈모 샴푸, 로봇청소기, 국산 맥주'
+                    }
+                    autoComplete="off"
+                    className="w-full rounded-xl border border-[#DCE3EC] bg-[#F8FAFC] px-4 py-3 text-[14px] font-medium text-[#0B0F19] placeholder:text-[#94A3B8] transition-all focus:border-[#0B0F19] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#0B0F19]/5"
+                  />
+                  {catSuggestLoading && (
+                    <Loader2 className="absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[#64748B]" />
+                  )}
+                </div>
+                {canLiveSearch && catDropdownOpen && catSuggestions.length > 0 && (
+                  <ul
+                    id="dropdown-category-suggestions"
+                    role="listbox"
+                    className="absolute left-0 right-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-[#DCE3EC] bg-white p-1.5 shadow-xl"
+                  >
+                    {catSuggestions.map((item) => (
+                      <li key={item.key}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCategory(item.nameKo);
+                            setSelectedCategoryKey(item.key);
+                            setSelectedCategoryMeta(`등록 카테고리 (${item.brands}개 브랜드)`);
+                            setCatDropdownOpen(false);
+                          }}
+                          className="flex w-full items-start justify-between gap-2 rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#F1F5F9]"
+                        >
+                          <div>
+                            <p className="text-[13px] font-bold text-[#0B0F19]">{item.nameKo}</p>
+                            {item.leaders.length > 0 && (
+                              <p className="mt-0.5 text-[11px] text-[#64748B]">
+                                상위: {item.leaders.slice(0, 2).join(', ')}
+                              </p>
+                            )}
+                          </div>
+                          <span className="shrink-0 rounded-full bg-[#F1F5F9] px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#334155]">
+                            {item.brands}개
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
 
               {plannerMode === 'ad' && (
-                <div className="md:col-span-5">
-                  <label
-                    htmlFor="input-brand"
-                    className="mb-2 block text-[12.5px] font-bold text-[#1E293B]"
-                  >
-                    내 브랜드명
-                  </label>
-                  <input
-                    id="input-brand"
-                    type="text"
-                    value={myBrand}
-                    onChange={(e) => setMyBrand(e.target.value)}
-                    placeholder="예: 라보에이치(LABO-H), 삼성 비스포크 AI 스팀"
-                    className="w-full rounded-xl border border-[#DCE3EC] bg-[#F8FAFC] px-4 py-3 text-[14px] font-medium text-[#0B0F19] placeholder:text-[#94A3B8] transition-all focus:border-[#0B0F19] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#0B0F19]/5"
-                  />
+                <div className="relative md:col-span-5">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="input-brand"
+                      className="block text-[12.5px] font-bold text-[#1E293B]"
+                    >
+                      내 브랜드명
+                    </label>
+                    {selectedBrandMeta && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10.5px] font-bold text-[#047857]">
+                        <CheckCircle2 className="h-3 w-3" />
+                        {selectedBrandMeta}
+                      </span>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      id="input-brand"
+                      type="text"
+                      value={myBrand}
+                      onFocus={() => setBrandDropdownOpen(true)}
+                      onChange={(e) => {
+                        setMyBrand(e.target.value);
+                        setSelectedEntityId(undefined);
+                        setSelectedBrandMeta(null);
+                        setBrandDropdownOpen(true);
+                      }}
+                      placeholder={
+                        canLiveSearch
+                          ? '예: 닥터지, 토스뱅크, 라보에이치 (실시간 자동완성)'
+                          : '예: 라보에이치(LABO-H), 삼성 비스포크 AI 스팀'
+                      }
+                      autoComplete="off"
+                      className="w-full rounded-xl border border-[#DCE3EC] bg-[#F8FAFC] px-4 py-3 text-[14px] font-medium text-[#0B0F19] placeholder:text-[#94A3B8] transition-all focus:border-[#0B0F19] focus:bg-white focus:outline-none focus:ring-4 focus:ring-[#0B0F19]/5"
+                    />
+                    {brandSuggestLoading && (
+                      <Loader2 className="absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[#64748B]" />
+                    )}
+                  </div>
+                  {canLiveSearch && brandDropdownOpen && brandSuggestions.length > 0 && (
+                    <ul
+                      id="dropdown-brand-suggestions"
+                      role="listbox"
+                      className="absolute left-0 right-0 z-30 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-[#DCE3EC] bg-white p-1.5 shadow-xl"
+                    >
+                      {brandSuggestions.map((item) => (
+                        <li key={item.id}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMyBrand(item.name);
+                              setSelectedEntityId(item.id);
+                              setSelectedBrandMeta('GenRank 등록 브랜드');
+                              if (item.categoryKey && item.categoryNameKo) {
+                                setCategory(item.categoryNameKo);
+                                setSelectedCategoryKey(item.categoryKey);
+                                setSelectedCategoryMeta('자동 매칭됨');
+                              }
+                              setBrandDropdownOpen(false);
+                            }}
+                            className="flex w-full items-start justify-between gap-2 rounded-lg px-3 py-2 text-left transition-colors hover:bg-[#F1F5F9]"
+                          >
+                            <div>
+                              <p className="text-[13px] font-bold text-[#0B0F19]">{item.name}</p>
+                              {item.categoryNameKo && (
+                                <p className="mt-0.5 text-[11px] text-[#64748B]">
+                                  카테고리: {item.categoryNameKo}
+                                </p>
+                              )}
+                            </div>
+                            {item.inclusionRate4w !== null && (
+                              <span className="shrink-0 rounded-full bg-[#EFF6FF] px-2 py-0.5 font-mono text-[10.5px] font-bold text-[#2563EB]">
+                                언급률 {item.inclusionRate4w}%
+                              </span>
+                            )}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
 
@@ -506,18 +848,55 @@ export function GeoPlannerClient() {
                 </button>
               </div>
             </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#64748B]">
+              <span>
+                {canLiveSearch
+                  ? '✓ 실시간 GenRank.com 브랜드·카테고리 자동완성 검색 활성화됨 (2글자 이상 입력)'
+                  : '임의 브랜드·카테고리 실시간 검색을 사용하려면 우측 상단 [실시간 API 키 연결]을 눌러주세요.'}
+              </span>
+              {searchNotice && (
+                <span className="font-semibold text-[#B45309]">{searchNotice}</span>
+              )}
+            </div>
           </form>
         </section>
 
-        {error && (
-          <div
-            role="alert"
-            className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3.5 text-[13.5px] font-semibold text-[#991B1B]"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
+        {error &&
+          (errorCode === 'LIVE_API_KEY_REQUIRED' ? (
+            <div
+              role="alert"
+              className="flex flex-col gap-4 rounded-2xl border border-[#F59E0B]/40 bg-[#FFFBEB] p-5 text-[#78350F] sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div className="flex items-start gap-3">
+                <KeyRound className="mt-0.5 h-5 w-5 shrink-0 text-[#D97706]" />
+                <div>
+                  <p className="text-[14px] font-extrabold text-[#0B0F19]">
+                    임의 브랜드·카테고리 실시간 조회에는 GenRank API 키가 필요합니다
+                  </p>
+                  <p className="mt-1 text-[13px] leading-[1.6] text-[#78350F]">
+                    {error}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setApiModalOpen(true)}
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#0B0F19] px-4 py-2.5 text-[13px] font-bold text-white transition-colors hover:bg-[#1E293B]"
+              >
+                <KeyRound className="h-4 w-4 text-[#6EE7B7]" />
+                실시간 API 키 연결하기
+              </button>
+            </div>
+          ) : (
+            <div
+              role="alert"
+              className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3.5 text-[13.5px] font-semibold text-[#991B1B]"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          ))}
 
         {isLoading && (
           <LoadingProgress
@@ -544,7 +923,7 @@ export function GeoPlannerClient() {
             <p className="mx-auto mt-2 max-w-lg text-[13.5px] leading-[1.7] text-[#475569]">
               {plannerMode === 'product'
                 ? '1~3위 브랜드의 AI 답변과 인용 출처를 역산해 필수 스펙, 빈틈 공략, R&D 체크리스트, 1-Page 컨셉 시트와 런칭 광고 시안 PPT를 한 번에 생성합니다.'
-                : 'AI 4대 모델 순위 진단, Proof of Data 정량 비교, 인라인 카피 편집, 5페르소나 A/B 블라인드 테스트, 광고 시안 5종 PPT를 한 번에 생성합니다.'}
+                : '한국 AI 6곳 순위 진단, Proof of Data 정량 비교, 인라인 카피 편집, 5페르소나 A/B 블라인드 테스트, 광고 시안 5종 PPT를 한 번에 생성합니다.'}
             </p>
           </section>
         )}
@@ -738,6 +1117,7 @@ export function GeoPlannerClient() {
                   )}
                   topCompetitorBrand={result.gapAnalysis.topCompetitorBrand}
                   theme={activeTheme}
+                  geminiApiKey={geminiApiKey || undefined}
                 />
 
                 <ContentBriefSection
@@ -754,6 +1134,16 @@ export function GeoPlannerClient() {
           </div>
         )}
       </main>
+
+      <ApiKeysModal
+        open={apiModalOpen}
+        onClose={() => setApiModalOpen(false)}
+        genRankKey={genRankApiKey}
+        geminiKey={geminiApiKey}
+        serverGenRankConfigured={serverGenRankConfigured}
+        serverGeminiConfigured={serverGeminiConfigured}
+        onSave={handleSaveApiKeys}
+      />
 
       {result && (
         <>

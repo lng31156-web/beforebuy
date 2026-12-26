@@ -201,8 +201,36 @@ const SOURCE_TYPE_LABELS: Record<string, string> = {
   other: '일반 웹',
 };
 
+export interface GenRankBrandSuggestion {
+  id: string;
+  slug: string;
+  name: string;
+  categoryKey: string;
+  categoryNameKo: string;
+  inclusionRate4w: number | null;
+}
+
+export interface GenRankCategorySuggestion {
+  key: string;
+  nameKo: string;
+  brands: number;
+  leaders: string[];
+}
+
+export class LiveApiKeyRequiredError extends Error {
+  code = 'LIVE_API_KEY_REQUIRED' as const;
+  constructor(message?: string) {
+    super(
+      message ||
+        '임의 브랜드·카테고리의 실시간 GenRank.com 데이터 조회를 위해 상단 [실시간 API 키 연결]에서 GenRank API 키(무료 발급)를 입력해 주세요.'
+    );
+    this.name = 'LiveApiKeyRequiredError';
+  }
+}
+
 declare global {
   var __genRankApiV2Cache: Map<string, { data: GenRankData; expiresAt: number }> | undefined;
+  var __genRankSearchCache: Map<string, { items: unknown; expiresAt: number }> | undefined;
   var __genRankSnapshotsLoaded: Record<string, GenRankData> | null | undefined;
 }
 
@@ -211,6 +239,13 @@ function getApiCache(): Map<string, { data: GenRankData; expiresAt: number }> {
     globalThis.__genRankApiV2Cache = new Map();
   }
   return globalThis.__genRankApiV2Cache;
+}
+
+function getSearchCache(): Map<string, { items: unknown; expiresAt: number }> {
+  if (!globalThis.__genRankSearchCache) {
+    globalThis.__genRankSearchCache = new Map();
+  }
+  return globalThis.__genRankSearchCache;
 }
 
 function mapGenRankSurface(
@@ -587,35 +622,113 @@ async function searchEntitiesWithFallback(
   return [];
 }
 
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export async function searchGenRankCategories(
+  q: string,
+  apiKey?: string
+): Promise<GenRankCategorySuggestion[]> {
+  const trimmed = q.trim();
+  if (trimmed.length < 2) return [];
+  const resolvedKey = apiKey?.trim() || process.env.GENRANK_API_KEY?.trim();
+  if (!resolvedKey) {
+    throw new LiveApiKeyRequiredError();
+  }
+  const baseUrl = (process.env.GENRANK_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '');
+  const cacheKey = `cat::${baseUrl}::${normalizeForCompare(trimmed)}`;
+  const cached = getSearchCache().get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.items as GenRankCategorySuggestion[];
+  }
+  const res = await genRankGet<{ categories: GenRankCategoryItem[] }>(
+    `/categories?language=ko&q=${encodeURIComponent(trimmed)}&limit=8`,
+    resolvedKey,
+    baseUrl
+  );
+  const items: GenRankCategorySuggestion[] = (res.categories ?? []).slice(0, 8).map((c) => ({
+    key: c.key,
+    nameKo: c.name_ko || c.name_en || c.key,
+    brands: c.brands ?? 0,
+    leaders: (c.leaders ?? []).slice(0, 3).map((l) => l.name),
+  }));
+  getSearchCache().set(cacheKey, { items, expiresAt: Date.now() + SEARCH_CACHE_TTL_MS });
+  return items;
+}
+
+export async function searchGenRankEntities(
+  q: string,
+  apiKey?: string
+): Promise<GenRankBrandSuggestion[]> {
+  const trimmed = q.trim();
+  if (trimmed.length < 2) return [];
+  const resolvedKey = apiKey?.trim() || process.env.GENRANK_API_KEY?.trim();
+  if (!resolvedKey) {
+    throw new LiveApiKeyRequiredError();
+  }
+  const baseUrl = (process.env.GENRANK_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '');
+  const cacheKey = `ent::${baseUrl}::${normalizeForCompare(trimmed)}`;
+  const cached = getSearchCache().get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
+    return cached.items as GenRankBrandSuggestion[];
+  }
+  const res = await genRankGet<{ entities: GenRankEntitySearchItem[] }>(
+    `/entities/search?language=ko&q=${encodeURIComponent(trimmed)}&limit=8`,
+    resolvedKey,
+    baseUrl
+  );
+  const items: GenRankBrandSuggestion[] = (res.entities ?? []).slice(0, 8).map((e) => ({
+    id: e.id,
+    slug: e.slug,
+    name: e.name,
+    categoryKey: e.categories?.[0]?.key || '',
+    categoryNameKo: e.categories?.[0]?.name_ko || e.categories?.[0]?.name_en || '',
+    inclusionRate4w:
+      typeof e.score_summary?.inclusion_rate_4w === 'number'
+        ? Math.round(e.score_summary.inclusion_rate_4w * 100)
+        : null,
+  }));
+  getSearchCache().set(cacheKey, { items, expiresAt: Date.now() + SEARCH_CACHE_TTL_MS });
+  return items;
+}
+
 /**
  * 실제 GenRank.com API v2 (v2.13.1) 호출 함수
  */
 export async function fetchGenRankFromApi(
   category: string,
-  myBrand: string
+  myBrand: string,
+  opts?: {
+    apiKey?: string;
+    categoryKey?: string;
+    entityId?: string;
+  }
 ): Promise<GenRankData> {
-  const apiKey = process.env.GENRANK_API_KEY?.trim();
+  const apiKey = opts?.apiKey?.trim() || process.env.GENRANK_API_KEY?.trim();
   const baseUrl = (process.env.GENRANK_BASE_URL?.trim() || DEFAULT_BASE_URL).replace(/\/+$/, '');
 
   if (!apiKey) {
-    throw new Error(
-      'GENRANK_API_KEY가 설정되지 않았습니다. .env.local에 GenRank.com API 키를 입력하거나 USE_MOCK_DATA=true로 전환하세요.'
+    throw new LiveApiKeyRequiredError(
+      'GENRANK_API_KEY가 설정되지 않았습니다. 상단 [실시간 API 키 연결]에서 GenRank.com API 키를 입력해 주세요.'
     );
   }
 
-  const cacheKey = `${baseUrl}::${normalizeForCompare(category)}::${normalizeForCompare(myBrand)}`;
+  const cacheKey = `${baseUrl}::${opts?.categoryKey || normalizeForCompare(category)}::${opts?.entityId || normalizeForCompare(myBrand)}`;
   const cached = getApiCache().get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
     return cached.data;
   }
 
-  // 1 & 2. 카테고리 및 브랜드 병렬 검색
+  // 1 & 2. 카테고리 및 브랜드 병렬 검색 (자동완성에서 key/id를 이미 선택한 경우 건너뜀)
   const [catSearch, entityCandidates] = await Promise.all([
-    searchCategoryWithFallback(category, apiKey, baseUrl),
-    searchEntitiesWithFallback(myBrand, apiKey, baseUrl),
+    opts?.categoryKey
+      ? Promise.resolve<GenRankCategoryItem | null>(null)
+      : searchCategoryWithFallback(category, apiKey, baseUrl),
+    opts?.entityId
+      ? Promise.resolve<GenRankEntitySearchItem[]>([])
+      : searchEntitiesWithFallback(myBrand, apiKey, baseUrl),
   ]);
 
-  let categoryKey = catSearch?.key;
+  let categoryKey = opts?.categoryKey?.trim() || catSearch?.key;
   let categoryNameKo = catSearch?.name_ko || category;
 
   if (!categoryKey && entityCandidates[0]?.categories?.[0]?.key) {
@@ -627,7 +740,9 @@ export async function fetchGenRankFromApi(
     throw new Error(`"${category}"에 해당하는 GenRank.com 카테고리를 찾지 못했습니다.`);
   }
 
-  const matchedEntity = pickBestEntity(entityCandidates, myBrand, categoryKey);
+  const matchedEntity = opts?.entityId
+    ? ({ id: opts.entityId.trim(), name: myBrand } as GenRankEntitySearchItem)
+    : pickBestEntity(entityCandidates, myBrand, categoryKey);
 
   // 3, 4, 5. 매트릭스 · 인용 출처 · 질문 목록 병렬 조회
   const pinParam = matchedEntity ? `&pin=${encodeURIComponent(matchedEntity.id)}` : '';
@@ -648,6 +763,10 @@ export async function fetchGenRankFromApi(
       baseUrl
     ),
   ]);
+
+  if (opts?.categoryKey && matrix.category?.name_ko) {
+    categoryNameKo = matrix.category.name_ko;
+  }
 
   // 질문 선택: 카테고리 토큰이 질문 문장에 포함되는 active 질문 우선
   const activeQuestions = (questionsRes.questions ?? []).filter((q) => q.status === 'active');
@@ -1500,73 +1619,60 @@ export async function getGenRankData(params: {
   category: string;
   myBrand: string;
   presetId?: string;
+  mode?: 'ad' | 'product';
+  genRankApiKey?: string;
+  categoryKey?: string;
+  entityId?: string;
 }): Promise<GenRankData> {
-  const useMock = process.env.USE_MOCK_DATA !== 'false';
   const trimmedCategory = params.category.trim();
   const trimmedBrand = params.myBrand.trim();
+  const userApiKey = params.genRankApiKey?.trim();
+  const serverApiKey = process.env.GENRANK_API_KEY?.trim();
+  const useLiveServer = process.env.USE_MOCK_DATA === 'false' && Boolean(serverApiKey);
 
-  if (useMock) {
-    // 1순위: 실제 GenRank.com API v2에서 수집·검증된 스냅샷(2026-12-20 v7.2 등)
-    const snapshots = loadVerifiedSnapshots();
-    if (snapshots) {
-      if (params.presetId && snapshots[params.presetId]) {
-        const snap = snapshots[params.presetId];
-        return {
-          ...snap,
-          category: trimmedCategory || snap.category,
-          myBrand: trimmedBrand || snap.myBrand,
-          dataSource: 'genrank-v2',
-          snapshotCached: true,
-        };
-      }
-      const matchedSnap = Object.values(snapshots).find(
-        (ds) =>
-          normalizeForCompare(ds.category) === normalizeForCompare(trimmedCategory) &&
-          normalizeForCompare(ds.myBrand) === normalizeForCompare(trimmedBrand)
-      );
-      if (matchedSnap) {
-        return {
-          ...matchedSnap,
-          dataSource: 'genrank-v2',
-          snapshotCached: true,
-        };
-      }
-    }
-
-    // 2순위: 기존 로컬 프리셋 Mock 데이터
-    if (params.presetId && MOCK_PRESET_DATASETS[params.presetId]) {
-      const preset = MOCK_PRESET_DATASETS[params.presetId];
-      if (
-        preset.category === trimmedCategory &&
-        preset.myBrand === trimmedBrand
-      ) {
-        return {
-          ...preset,
-          fetchedAt: new Date().toISOString(),
-        };
-      }
-      return {
-        ...preset,
-        category: trimmedCategory,
-        myBrand: trimmedBrand,
-        fetchedAt: new Date().toISOString(),
-      };
-    }
-
-    const matched = Object.values(MOCK_PRESET_DATASETS).find(
-      (ds) =>
-        ds.category === trimmedCategory &&
-        ds.myBrand === trimmedBrand
-    );
-    if (matched) {
-      return {
-        ...matched,
-        fetchedAt: new Date().toISOString(),
-      };
-    }
-
-    return buildDynamicMockGenRankData(trimmedCategory, trimmedBrand);
+  // 1순위: 사용자가 BYOK 키를 연결했거나, 서버가 실시간 모드(USE_MOCK_DATA=false)인 경우 실제 API 호출
+  if (userApiKey || useLiveServer) {
+    return fetchGenRankFromApi(trimmedCategory, trimmedBrand, {
+      apiKey: userApiKey || serverApiKey,
+      categoryKey: params.categoryKey,
+      entityId: params.entityId,
+    });
   }
 
-  return fetchGenRankFromApi(trimmedCategory, trimmedBrand);
+  // 2순위: 검증된 GenRank.com API v2 실측 스냅샷(2026-12-20 v7.2)
+  const snapshots = loadVerifiedSnapshots();
+  if (snapshots) {
+    if (params.presetId && snapshots[params.presetId]) {
+      const snap = snapshots[params.presetId];
+      return {
+        ...snap,
+        category: trimmedCategory || snap.category,
+        myBrand: params.mode === 'product' ? trimmedBrand || snap.myBrand : snap.myBrand,
+        dataSource: 'genrank-v2',
+        snapshotCached: true,
+      };
+    }
+
+    const matchedSnap = Object.values(snapshots).find((ds) => {
+      const sameCat = normalizeForCompare(ds.category) === normalizeForCompare(trimmedCategory);
+      if (params.mode === 'product') return sameCat;
+      return (
+        sameCat &&
+        normalizeForCompare(ds.myBrand) === normalizeForCompare(trimmedBrand)
+      );
+    });
+    if (matchedSnap) {
+      return {
+        ...matchedSnap,
+        myBrand: params.mode === 'product' ? trimmedBrand || matchedSnap.myBrand : matchedSnap.myBrand,
+        dataSource: 'genrank-v2',
+        snapshotCached: true,
+      };
+    }
+  }
+
+  // 3순위: 미연결 상태에서 검증 스냅샷에 없는 임의 브랜드·카테고리 요청 시 가짜 목업 생성 차단
+  throw new LiveApiKeyRequiredError(
+    `"${trimmedCategory}${params.mode === 'product' ? '' : ` · ${trimmedBrand}`}"의 실제 GenRank.com 데이터를 조회하려면 상단 [실시간 API 키 연결]에서 무료 GenRank API 키를 입력해 주세요. (키 없이 체험하려면 상단 원클릭 프리셋 3종을 선택하세요.)`
+  );
 }

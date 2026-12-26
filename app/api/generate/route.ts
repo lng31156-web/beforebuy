@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { getCachedPlan, makeCacheKey, setCachedPlan } from '@/lib/cache';
 import { analyzeGeoGap } from '@/lib/gap-analysis';
 import { generateGeoPlan, generateProductPlan } from '@/lib/gemini';
-import { getGenRankData } from '@/lib/genrank';
+import { getGenRankData, LiveApiKeyRequiredError } from '@/lib/genrank';
 import {
   buildGenericBaseline,
   buildPostCampaignKpi,
@@ -20,6 +20,8 @@ const GenerateRequestSchema = z.object({
   category: z.string().trim().min(1, '카테고리를 입력해 주세요.').max(60),
   myBrand: z.string().trim().max(80).optional(),
   presetId: z.string().trim().optional(),
+  categoryKey: z.string().trim().optional(),
+  entityId: z.string().trim().optional(),
   forceRefresh: z.boolean().optional(),
 });
 
@@ -38,7 +40,10 @@ export async function POST(req: Request) {
       );
     }
 
-    const { mode, category, presetId, forceRefresh } = parsed.data;
+    const { mode, category, presetId, categoryKey, entityId, forceRefresh } = parsed.data;
+    const genRankApiKey = req.headers.get('x-genrank-api-key')?.trim() || undefined;
+    const geminiApiKey = req.headers.get('x-gemini-api-key')?.trim() || undefined;
+
     const myBrand =
       mode === 'product'
         ? parsed.data.myBrand?.trim() || `${category} 차세대 신제품`
@@ -51,7 +56,17 @@ export async function POST(req: Request) {
       );
     }
 
-    const cacheKey = makeCacheKey(mode, category, myBrand);
+    const isLiveRequest = Boolean(
+      genRankApiKey ||
+        geminiApiKey ||
+        (process.env.USE_MOCK_DATA === 'false' && process.env.GENRANK_API_KEY?.trim())
+    );
+    const cacheKey = makeCacheKey(
+      mode,
+      categoryKey ? `${category}::${categoryKey}` : category,
+      entityId ? `${myBrand}::${entityId}` : myBrand,
+      isLiveRequest
+    );
 
     if (!forceRefresh) {
       const cached = getCachedPlan(cacheKey);
@@ -66,11 +81,15 @@ export async function POST(req: Request) {
       }
     }
 
-    // 1. GenRank 데이터 수집 (또는 Mock 프리셋/동적 데이터)
+    // 1. GenRank 데이터 수집 (BYOK/실시간 API 또는 검증 스냅샷 — 가짜 목업 미사용)
     const genRankData = await getGenRankData({
       category,
       myBrand,
       presetId,
+      mode,
+      genRankApiKey,
+      categoryKey,
+      entityId,
     });
 
     // 2. 결핍(Gap) 분석 및 핵심 키워드·인용 채널 도출
@@ -90,7 +109,10 @@ export async function POST(req: Request) {
     let productPlan: ProductPlan | undefined;
 
     if (mode === 'product') {
-      const generated = await generateProductPlan(genRankData, gapAnalysis);
+      const generated = await generateProductPlan(genRankData, gapAnalysis, {
+        apiKey: geminiApiKey,
+        presetId,
+      });
       productPlan = generated.plan;
       llmMode = generated.llmMode;
       modelUsed = generated.modelUsed;
@@ -102,7 +124,7 @@ export async function POST(req: Request) {
         executiveSummary: {
           headline: productPlan.headline,
           diagnosis: `상위 1~3위 브랜드(${gapAnalysis.topCompetitorBrand} 등)의 공통 필수 조건 ${productPlan.mustHaveSpecs.length}개와 미해결 약점 ${productPlan.whiteSpaceGaps.length}개를 역산해 신제품 스펙을 설계했습니다.`,
-          blindSpotAlert: `기존 시장 1위(${weakest.topBrand})가 놓친 빈틈: ${productPlan.whiteSpaceGaps[0]?.competitorWeakness ?? '젊은 층 타깃 사용감·검증 정보 부족'}`,
+          blindSpotAlert: `기존 시장 1위(${weakest.topBrand})가 놓친 빈틈: ${productPlan.whiteSpaceGaps[0]?.competitorWeakness ?? '세부 타깃 사용감·검증 정보 부족'}`,
           corePrescription: `${productPlan.productConceptSheet.workingTitle} — ${productPlan.productConceptSheet.coreUsp.join(' / ')}`,
           evidenceBadges: [
             {
@@ -124,7 +146,10 @@ export async function POST(req: Request) {
         contentBriefs: [],
       };
     } else {
-      const generated = await generateGeoPlan(genRankData, gapAnalysis);
+      const generated = await generateGeoPlan(genRankData, gapAnalysis, {
+        apiKey: geminiApiKey,
+        presetId,
+      });
       adPlan = generated.plan;
       llmMode = generated.llmMode;
       modelUsed = generated.modelUsed;
@@ -171,6 +196,12 @@ export async function POST(req: Request) {
 
     return NextResponse.json<GEOPlanResponse>(result);
   } catch (err) {
+    if (err instanceof LiveApiKeyRequiredError) {
+      return NextResponse.json(
+        { code: err.code, error: err.message },
+        { status: 422 }
+      );
+    }
     const message =
       err instanceof Error
         ? err.message

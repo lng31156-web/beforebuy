@@ -22,11 +22,19 @@ function getStore(): Map<string, CacheEntry> {
 export function makeCacheKey(
   mode: PlannerMode,
   category: string,
-  myBrand: string
+  myBrand: string,
+  isLive?: boolean
 ): string {
   const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
-  const sourceMode = process.env.USE_MOCK_DATA === 'false' ? 'live' : 'snap';
-  return `v5::${sourceMode}::${mode}::${norm(category)}::${norm(myBrand || 'new-product')}`;
+  const sourceMode =
+    typeof isLive === 'boolean'
+      ? isLive
+        ? 'live'
+        : 'snap'
+      : process.env.USE_MOCK_DATA === 'false'
+        ? 'live'
+        : 'snap';
+  return `v6::${sourceMode}::${mode}::${norm(category)}::${norm(myBrand || 'new-product')}`;
 }
 
 export function getCachedPlan(key: string): GEOPlanResponse | null {

@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { GoogleGenAI, Type, type Schema } from '@google/genai';
 import { isPublicInstitutionDomain, normalizeTargetModelString } from './theme';
 import {
@@ -8,6 +10,37 @@ import {
   type GenRankData,
   type ProductPlan,
 } from './types';
+
+interface VerifiedPresetPlansBundle {
+  model: string;
+  generatedAt: string;
+  ad: Record<string, GeminiGeoPlan>;
+  product: Record<string, ProductPlan>;
+}
+
+declare global {
+  var __verifiedPresetPlans: VerifiedPresetPlansBundle | null | undefined;
+}
+
+function loadVerifiedPresetPlans(): VerifiedPresetPlansBundle | null {
+  if (globalThis.__verifiedPresetPlans !== undefined) {
+    return globalThis.__verifiedPresetPlans;
+  }
+  try {
+    const filePath = join(process.cwd(), 'data', 'preset-verified-plans.json');
+    if (!existsSync(filePath)) {
+      globalThis.__verifiedPresetPlans = null;
+      return null;
+    }
+    const raw = readFileSync(filePath, 'utf-8');
+    const parsed = JSON.parse(raw) as VerifiedPresetPlansBundle;
+    globalThis.__verifiedPresetPlans = parsed;
+    return parsed;
+  } catch {
+    globalThis.__verifiedPresetPlans = null;
+    return null;
+  }
+}
 
 const EVIDENCE_BADGE_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -137,7 +170,8 @@ const SYSTEM_INSTRUCTION = `당신은 대한민국 최고 수준의 GEO(Generati
 5. 제공된 데이터에 없는 가짜 통계는 지어내지 말고, 보강이 필요한 자사 수치는 "[자사 실측값 입력]"처럼 명확히 표시하세요.
 6. copyComparisons의 targetModel에는 동일한 모델명을 중복 기재하지 마세요 (예: "ChatGPT · ChatGPT" 금지, 반드시 "ChatGPT · Claude"처럼 서로 다른 모델명만 기재).
 7. targetCitationDomain이 공공기관 DB(.go.kr, 예: nedrug.mfds.go.kr)인 경우 "해당 사이트에 글/콘텐츠를 업로드하라"는 비현실적 전략을 절대 쓰지 마세요. 대신 "공공 DB에 등재된 공식 성분·명칭·기능성 보고 표기를 자사 공식몰 상세페이지, FAQ, 보도자료에 100% 일치시켜 AI 교차 검증(Cross-check) 신뢰도를 확보하라"는 전략으로 작성하세요.
-8. 제공된 extractedWinningKeywords(상위 6개)의 모든 핵심 용어와 citationDomains 상위 3개 도메인, modelRankings의 실제 수치(%, %p, 위)를 executiveSummary, copyComparisons, contentBriefs 전반에 자연스럽게 빠짐없이 반영하세요. "MZ" 같은 유행어 라벨은 사용하지 마세요.`;
+8. 제공된 extractedWinningKeywords(상위 6개)의 모든 핵심 용어와 citationDomains 상위 3개 도메인, modelRankings의 실제 수치(%, %p, 위)를 executiveSummary, copyComparisons, contentBriefs 전반에 자연스럽게 빠짐없이 반영하세요. "MZ" 같은 유행어 라벨은 사용하지 마세요.
+9. JSON 스키마의 영문 필드명(예: extractedWinningKeywords, citationDomains, modelRankings, blindSpotModels 등)을 한국어 본문에 절대 그대로 적지 말고, 반드시 "핵심 추천 키워드", "주요 인용 도메인" 등 자연스러운 한국어 마케팅 표현만 사용하세요.`;
 
 function buildPrompt(genRankData: GenRankData, gapAnalysis: GapAnalysis): string {
   return JSON.stringify(
@@ -802,18 +836,33 @@ function sanitizeGeoPlan(plan: GeminiGeoPlan): GeminiGeoPlan {
 
 export async function generateGeoPlan(
   genRankData: GenRankData,
-  gapAnalysis: GapAnalysis
+  gapAnalysis: GapAnalysis,
+  opts?: { apiKey?: string; presetId?: string }
 ): Promise<{
   plan: GeminiGeoPlan;
   llmMode: 'gemini' | 'mock-fallback';
   modelUsed: string;
 }> {
   const apiKey =
-    process.env.GEO_GEMINI_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim();
+    opts?.apiKey?.trim() ||
+    process.env.GEO_GEMINI_API_KEY?.trim() ||
+    process.env.GEMINI_API_KEY?.trim();
   const modelName = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
   const useMock = process.env.USE_MOCK_DATA !== 'false';
 
   if (!apiKey) {
+    // 1순위: 검증된 Gemini 3.5 Flash-Lite 프리셋 기획안 번들
+    if (opts?.presetId) {
+      const bundle = loadVerifiedPresetPlans();
+      const verified = bundle?.ad?.[opts.presetId];
+      if (verified) {
+        return {
+          plan: sanitizeGeoPlan(verified),
+          llmMode: 'gemini',
+          modelUsed: `${bundle.model} (검증 스냅샷)`,
+        };
+      }
+    }
     if (useMock) {
       return {
         plan: sanitizeGeoPlan(buildDeterministicFallbackPlan(genRankData, gapAnalysis)),
@@ -822,7 +871,7 @@ export async function generateGeoPlan(
       };
     }
     throw new Error(
-      'GEO_GEMINI_API_KEY 또는 GEMINI_API_KEY가 설정되지 않았습니다. .env.local에 Gemini API 키를 입력하거나 USE_MOCK_DATA=true로 설정하세요.'
+      'GEO_GEMINI_API_KEY 또는 GEMINI_API_KEY가 설정되지 않았습니다. 상단 [실시간 API 키 연결]에서 Gemini API 키를 입력하거나 프리셋 3종을 선택하세요.'
     );
   }
 
@@ -1205,18 +1254,33 @@ function buildFallbackProductPlan(
 
 export async function generateProductPlan(
   genRankData: GenRankData,
-  gapAnalysis: GapAnalysis
+  gapAnalysis: GapAnalysis,
+  opts?: { apiKey?: string; presetId?: string }
 ): Promise<{
   plan: ProductPlan;
   llmMode: 'gemini' | 'mock-fallback';
   modelUsed: string;
 }> {
   const apiKey =
-    process.env.GEO_GEMINI_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim();
+    opts?.apiKey?.trim() ||
+    process.env.GEO_GEMINI_API_KEY?.trim() ||
+    process.env.GEMINI_API_KEY?.trim();
   const modelName = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
   const useMock = process.env.USE_MOCK_DATA !== 'false';
 
   if (!apiKey) {
+    // 1순위: 검증된 Gemini 3.5 Flash-Lite 신제품 프리셋 번들
+    if (opts?.presetId) {
+      const bundle = loadVerifiedPresetPlans();
+      const verified = bundle?.product?.[opts.presetId];
+      if (verified) {
+        return {
+          plan: verified,
+          llmMode: 'gemini',
+          modelUsed: `${bundle.model} (검증 스냅샷)`,
+        };
+      }
+    }
     if (useMock) {
       return {
         plan: buildFallbackProductPlan(genRankData, gapAnalysis),
@@ -1225,7 +1289,7 @@ export async function generateProductPlan(
       };
     }
     throw new Error(
-      'GEO_GEMINI_API_KEY 또는 GEMINI_API_KEY가 설정되지 않았습니다. .env.local에 Gemini API 키를 입력하거나 USE_MOCK_DATA=true로 설정하세요.'
+      'GEO_GEMINI_API_KEY 또는 GEMINI_API_KEY가 설정되지 않았습니다. 상단 [실시간 API 키 연결]에서 Gemini API 키를 입력하거나 프리셋 3종을 선택하세요.'
     );
   }
 
@@ -1248,7 +1312,7 @@ export async function generateProductPlan(
     contents: prompt,
     config: {
       systemInstruction:
-        '당신은 AI 추천 알고리즘(GEO)을 역산해 신제품·PB 스펙을 설계하는 수석 프로덕트 전략가입니다. preLaunchChecklist는 정확히 3건을 작성해 제공된 citationDomains의 상위 3개 도메인(1위·2위·3위)을 targetDomain으로 빠짐없이 지정하세요. 또한 제공된 winningKeywords(상위 6개)의 모든 핵심 용어와 modelRankings의 실제 수치(%, %p, 위)를 자연스럽게 빠짐없이 반영하고, "MZ" 같은 유행어 라벨은 사용하지 마세요. .go.kr 공공 DB는 직접 업로드를 지시하지 말고 "공식 등재 명칭·성분을 자사몰·보도자료에 100% 일치시켜 AI 교차 검증(Cross-check) 신뢰도 확보" 전략으로 작성하세요.',
+        '당신은 AI 추천 알고리즘(GEO)을 역산해 신제품·PB 스펙을 설계하는 수석 프로덕트 전략가입니다. preLaunchChecklist는 정확히 3건을 작성해 제공된 citationDomains의 상위 3개 도메인(1위·2위·3위)을 targetDomain으로 빠짐없이 지정하세요. 또한 제공된 winningKeywords(상위 6개)의 모든 핵심 용어와 modelRankings의 실제 수치(%, %p, 위)를 자연스럽게 빠짐없이 반영하고, "MZ" 같은 유행어 라벨 및 JSON 영문 필드명(winningKeywords, citationDomains 등)을 한국어 본문에 절대 그대로 적지 마세요. .go.kr 공공 DB는 직접 업로드를 지시하지 말고 "공식 등재 명칭·성분을 자사몰·보도자료에 100% 일치시켜 AI 교차 검증(Cross-check) 신뢰도 확보" 전략으로 작성하세요.',
       responseMimeType: 'application/json',
       responseSchema: PRODUCT_PLAN_RESPONSE_SCHEMA,
       temperature: 0.35,

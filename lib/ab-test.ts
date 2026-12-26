@@ -134,13 +134,16 @@ export async function runAbBlindTest(params: {
   geoCopy: string;
   winningKeywords: string[];
   topCompetitorBrand?: string;
+  apiKeyOverride?: string;
 }): Promise<AbTestResponse> {
   const geoIsOptionA = Math.random() < 0.5;
   const optionA = geoIsOptionA ? params.geoCopy : params.humanCopy;
   const optionB = geoIsOptionA ? params.humanCopy : params.geoCopy;
 
   const apiKey =
-    process.env.GEO_GEMINI_API_KEY?.trim() || process.env.GEMINI_API_KEY?.trim();
+    params.apiKeyOverride?.trim() ||
+    process.env.GEO_GEMINI_API_KEY?.trim() ||
+    process.env.GEMINI_API_KEY?.trim();
   const modelName = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite';
   const useMock = process.env.USE_MOCK_DATA !== 'false';
 

@@ -27,7 +27,11 @@ export async function POST(req: Request) {
       );
     }
 
-    const result = await runAbBlindTest(parsed.data);
+    const geminiApiKey = req.headers.get('x-gemini-api-key')?.trim() || undefined;
+    const result = await runAbBlindTest({
+      ...parsed.data,
+      apiKeyOverride: geminiApiKey,
+    });
     return NextResponse.json<AbTestResponse>(result);
   } catch (err) {
     const message =

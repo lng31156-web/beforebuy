@@ -12,6 +12,7 @@ interface AbBlindTestSectionProps {
   winningKeywords: string[];
   topCompetitorBrand: string;
   theme: CategoryTheme;
+  geminiApiKey?: string;
 }
 
 export function AbBlindTestSection({
@@ -21,6 +22,7 @@ export function AbBlindTestSection({
   winningKeywords,
   topCompetitorBrand,
   theme,
+  geminiApiKey,
 }: AbBlindTestSectionProps) {
   const [selectedCaseIdx, setSelectedCaseIdx] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -34,9 +36,13 @@ export function AbBlindTestSection({
     setLoading(true);
     setError(null);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (geminiApiKey?.trim()) {
+        headers['x-gemini-api-key'] = geminiApiKey.trim();
+      }
       const response = await fetch('/api/ab-test', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           category,
           myBrand,
