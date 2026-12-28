@@ -1,69 +1,104 @@
-# GEO-Ad Planner v2 (통합 고도화 개정판)
+# 결제 전야 (BeforeBuy)
 
-GenRank API(v2)의 AI 브랜드 추천 데이터를 분석하여, 기존 브랜드의 **광고·GEO 처방**과 브랜드 없는 상태의 **신제품·PB 스펙 기획**을 동시에 지원하고, 편집 가능한 **실전 광고 시안 팩(`.pptx`)**과 **1080×1080 카드뉴스(`.png`)**까지 원클릭으로 생성하는 웹 서비스입니다.
+**내일 큰 결제를 앞둔 전날 밤, 한국 AI 추천 1위가 북미·일본 AI에서도 통하는지 인용 출처까지 대조하고 두 제품을 견주는 소비자 팩트체크 서비스입니다.**
 
-## 핵심 기능 (v2 마스터)
+- **라이브 서비스:** https://geo-ad-planner-ebhfprakvq-el.a.run.app
+- **데이터 출처:** [GenRank.com](https://www.genrank.com/ko-kr) 공개 API v2 (`출처: GenRank.com`)
+- **기준 스냅샷:** 한국 주간 `2026-12-27` · 북미 월간 `2026-11-29` · 일본 월간 `2026-11-29` (측정 기준 `v7.3`)
 
-### 1. 듀얼 모드 스위처 (2단 탭)
-- **광고·GEO 처방 모드 (`mode: "ad"`):** 카테고리 + 내 브랜드명 입력 / 프리셋 3종
-- **신제품 스펙 기획 모드 (`mode: "product"`):** 브랜드명 없이 카테고리만 선택 / 프리셋 3종 — ① AI 진입 필수 스펙, ② 경쟁사 빈틈 공략(White Space), ③ 출시 전 R&D·인증 로드맵, ④ 1-Page 신제품 컨셉 시트
+![결제 전야 데스크톱 홈](docs/screenshots/desktop-home.png)
 
-### 2. Proof of Data (코드 기반 결정론적 정량 비교)
-- LLM 자가 채점 없이 `lib/metrics.ts`가 원본 GenRank JSON과 생성 결과를 직접 대조하여 산출
-- `keywordCoverage` (1위 핵심 키워드 반영률), `citationHitRate` (상위 인용 도메인 적중률), `verifiedDataPoints` (원본 실측 수치 인용 건수), `geoReadinessScore` (`0~100점`)
+---
 
-### 3. 효과 즉시 검증 & 집행 후 4주 추적 KPI
-- **온디맨드 5페르소나 A/B 블라인드 테스트 (`POST /api/ab-test`):** 기존 감성 카피와 GEO 최적화 카피의 순서를 랜덤 셔플해 5개 페르소나가 블라인드 채택 (`%p` 상승폭 출력)
-- **집행 후 4주 추적 KPI:** 언급률 상승 목표, 사각지대 모델 순위 변동, 타깃 도메인 인용 점유율 목표 및 GA4 AI 레퍼럴(`chatgpt.com`, `perplexity.ai`, `gemini.google.com`) 전환 체크리스트
+## 1. 누가, 언제 여는가?
 
-### 4. 원클릭 광고 에셋 스튜디오 (결과 상단 고정 바)
-1. **광고 시안 PPT 다운로드 (`.pptx`):** 보고서 글줄이 아닌 **편집 가능한 실전 광고 크리에이티브 시안 5종(16:9 와이드)** — GDN/GFA 히어로 배너, 1:1 스펙 비교 광고, 검색광고(SA) 노출 목업, 상세페이지 팩트시트 & FAQ 배너, SNS 3컷 카드뉴스 스토리보드 (`ad`/`product` 모드 자동 분기)
-2. **비교 카드뉴스 저장 (`.png`):** `html-to-image` 기반 **1080×1080 카드뉴스 4장** (다크/라이트 테마 토글, 동일 출처 CORS 안전 파비콘 프록시 `/api/favicon`, `Data by GenRank` 워터마크)
-3. **전체 전략 & 카피 복사 (Markdown):** 노션/문서 붙여넣기용 전체 마크다운 복사
-4. **15초 숏폼 영상 생성 (`PRO`):** 유료 로드맵 안내 모달
+- **사용자:** 유모차·카시트, 로봇청소기, 매트리스, 선크림, 노트북, 무선 이어폰, 러닝화처럼 실패 비용이 큰 소비재를 사려는 소비자
+- **여는 순간:** 결제 전날 밤, 한국 AI가 추천한 1위 제품이 진짜 글로벌 검증 제품인지 아니면 국내 쇼핑몰·포털 후기에 쏠린 결과인지 30초 안에 대조하고 두 후보 중 하나를 결정할 때
+- **다시 오는 이유:**
+  - **비교함·관심 제품 저장 (`localStorage`):** 최대 3개 제품을 담아두면 다음 측정 주에 재방문했을 때 저장 시점 대비 순위 변동을 표시합니다.
+  - **체크리스트 & 한 줄 결정 메모:** `/vs/[key]/[slugA]/[slugB]` 비교 페이지에 적은 체크 상태와 메모가 브라우저에 남습니다.
+  - **공유 가능한 고유 비교 링크:** 배우자·친구·동료와 비교표 URL을 바로 공유하며 동적 OG 카드 이미지로 핵심 순위를 미리 볼 수 있습니다.
 
-### 5. 버그 수정 및 편의성 고도화
-- **타깃 모델명 중복 제거:** `Array.from(new Set(targets))` 적용
-- **공공기관 도메인(`.go.kr`) 현실화:** 글 업로드 지시 대신 *"공식 등재 명칭·성분을 자사몰·보도자료에 100% 일치시켜 AI 교차 검증(Cross-check) 신뢰도 확보"* 전략으로 생성
-- **실데이터 뱃지 자동 전환:** `USE_MOCK_DATA=false` 시 `Live GenRank API v2 · {editionDate}` 자동 표시
-- **인라인 수치 편집:** `[자사 실측값 입력]` 플레이스홀더를 클릭해 즉시 치환하면 복사·A/B 테스트·PPT·카드뉴스에 실시간 반영
+## 2. 실제 데이터에서 확인한 핵심 사실
 
-## Business Model & Roadmap
+대표 7개 품목을 한·미·일(`ko` / `en` / `ja`) GenRank 인덱스로 교차 대조한 결과, 품목마다 전혀 다른 시장 구조가 드러났습니다.
 
-> **Pro (유료 기능 · Coming Soon): 15초 숏폼 광고 영상 자동 생성**
->
-> GEO 최적화 카피와 스펙 비교 광고 시안을 15초 릴스·쇼츠 모션 영상으로 자동 렌더링하는 기능은 Pro(유료 플랜) 기능으로 차후 업데이트 예정입니다.
-> - Scene 1 (0~3초): AI 격차 수치 키네틱 타이포 훅
-> - Scene 2 (3~9초): AI 6곳(ChatGPT · 네이버 AI 브리핑 · Claude · Gemini · 구글 AI 개요 · 네이버 AI탭) 언급률 대비 바 애니메이션 + 인용 도메인 로고
-> - Scene 3 (9~15초): 인라인 편집 반영 GEO 카피 자막·보이스오버 & CTA 슬레이트
+| 품목 | 한국 1위 | 북미 1위 | 일본 1위 | 한·미 겹침 | 한·일 겹침 | 상업·포털 인용 비중 |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: |
+| 선크림·선케어 | 라운드랩 자작나무 수분 선크림 | Elta MD UV Clear | キュレル 潤浸保湿 UVセラム | **0%** | **0%** | 38% |
+| 매트리스 | 템퍼 | Helix Midnight Luxe | NELLマットレス | **0%** | **0%** | 39% |
+| 유모차·카시트 | 조이 아이스핀 360 | Thule Urban Glide 3 Double | GRACO ジュニアプラス ネクスト | 10% | 10% | 42% |
+| 청소기·로봇청소기 | 로보락 S10 MaxV Ultra | Dyson V15 Detect | Eufy C10 Auto-Empty | 20% | **0%** | 43% |
+| 노트북·PC | LG 그램 | MacBook Air 13 (M5) | Lenovo | 60% | 50% | 40% |
+| 이어폰·헤드폰 | Apple AirPods Pro 3 | Sony WF-1000XM6 | Sony WF-1000XM6 | 80% | 30% | 40% |
+| 러닝화·장비 | 나이키 페가수스 41 | Adidas Adizero Evo SL | ASICS METASPEED SKY TOKYO | 90% | 80% | 36% |
 
-## 라이브 데모 & 실 API 검증 결과
+> 모든 수치는 `data/beforebuy-snapshot.json`에 저장된 GenRank API v2 실측 응답에서 직접 계산됩니다.
 
-- **Cloud Run 배포 URL:** https://geo-ad-planner-ebhfprakvq-el.a.run.app (`geo-ad-planner-00012-ss6`, 검증 스냅샷 기반)
-- **데이터 출처:** 출처: GenRank.com (`GenRank.com API v2 · v2.13.1`, 한국 인덱스 `2026.12.20 v7.2`)
-- **LLM 엔진:** `Gemini 3.5 Flash-Lite` (구조화 JSON 응답 및 5인 블라인드 A/B 테스트)
+## 3. 호출하는 GenRank.com API v2 경로 (총 10개)
 
-| 테스트 항목 | 일반 AI → GEO | 주요 지표 |
-| :--- | :---: | :--- |
-| 탈모 샴푸 · 라보에이치 (#7) | `0 → 100점` | `9.0s` · AI 6곳 · 키워드 100% · 인용 100% |
-| 로봇청소기 · 비스포크 AI 스팀 울트라 (#6) | `0 → 100점` | `9.2s` · AI 6곳 · 키워드 100% · 인용 100% |
-| 로봇청소기 · 신제품 스펙 모드 | `0 → 100점` | `6.4s` · AI 6곳 · 키워드 100% · 인용 100% |
-| 국산 맥주 · 켈리 (#23) | `0 → 100점` | `9.7s` · AI 6곳 · 키워드 100% · 인용 100% |
-| 은행 · 토스뱅크 (임의 신규 검색) | `0 → 93점` | `10.1s` · 실시간 조회 · 인용 100% |
-| 5인 블라인드 A/B (`Gemini 3.5 Flash-Lite`) | `0% → 100% (+100%p)` | `2.2s` · 라보에이치 실생성 카피 대조 |
+| 경로 | 메서드 | 사용 위치 | 용도 |
+| :--- | :---: | :--- | :--- |
+| `/runs?language={ko,en,ja}` | `GET` | `scripts/sync-beforebuy-snapshot.ts`, `app/api/beforebuy/freshness/route.ts` | 최신 완료 측정 주(`status=completed`) 확인 및 스냅샷 신선도 점검 |
+| `/categories?language=ko&q={q}` | `GET` | `app/api/beforebuy/search/route.ts` | 사용자 검색어 기반 전체 카테고리 실시간 확장 검색 |
+| `/categories/{key}/rankings?language={ko,en,ja}` | `GET` | `lib/beforebuy-api.ts` | 한·미·일 3개국 상위 10위 순위 수집 및 교차 겹침률 계산 |
+| `/categories/{key}/matrix?language=ko` | `GET` | `lib/beforebuy-api.ts`, `/category/[key]`, `/vs/...` | 국내 AI 서비스별 언급률 매트릭스 |
+| `/categories/{key}/citations?language=ko` | `GET` | `lib/beforebuy-api.ts`, `/category/[key]` | 도메인 유형별 인용 비중(쇼핑·포털·커뮤니티 vs 언론·백과·공공) 및 최다 인용 URL |
+| `/categories/{key}/questions?language=ko` | `GET` | `lib/beforebuy-api.ts`, `/category/[key]` | 소비자 실제 질문과 네이버 PC/모바일·구글 검색량 시그널 |
+| `/categories/{key}/history?language=ko` | `GET` | `lib/beforebuy-api.ts`, `/vs/...` | 최근 12주 브랜드 순위 추이 SVG 차트 |
+| `/entities/search?language=ko&q={q}` | `GET` | `app/api/beforebuy/search/route.ts` | 브랜드·제품명 실시간 확장 검색 |
+| `/entities/{id}/overview?language=ko` | `GET` | `lib/beforebuy-api.ts`, `/brand/[slug]` | 브랜드 상세 정보, 인용 출처, 공식 웹사이트 크롤러 공개 여부(`entity.site`) |
+| `/questions/{slug}/results?language=ko` | `GET` | `lib/beforebuy-api.ts`, `/question/[slug]` | 질문별 AI 실제 답변 발췌, 언급 순위, 인용 출처 링크 |
 
-## 환경변수 설정 (`.env.local`)
+## 4. 화면 구성 및 검색·공유 구조
 
-```env
-# GenRank.com API v2 설정
-GENRANK_API_KEY=grk_your_genrank_api_key_here
-GENRANK_BASE_URL=https://www.genrank.com/api/v2
+- `/` — 한·미·일 겹침 0% 품목 하이라이트, 품목·브랜드 검색, 1:1 즉시 대조기, 7개 품목 비교표
+- `/category/[key]` — 한·미·일 상위 10위 나란히 보기, 출처 편향 막대, 인용 도메인(파비콘+대표 URL), AI 서비스별 매트릭스, 실제 질문 목록
+- `/vs/[key]/[slugA]/[slugB]` — 두 제품 1:1 대조표, AI 서비스별 격차, 12주 순위 추이, 실가격 바로가기(네이버 쇼핑·다나와·쿠팡·Amazon US/JP), 체크리스트·메모
+- `/brand/[slug]` — 브랜드별 3개국 위치, AI 서비스별 언급 막대, 공식 웹사이트 `robots.txt`/`sitemap`/`llms.txt` 공개 현황
+- `/question/[slug]` — 실제 질문 검색량 시그널과 AI별 답변 발췌 및 인용 출처 링크
+- `/robots.txt`, `/sitemap.xml` — 전 경로 SSR HTML 제공 및 자동 사이트맵 생성
+- `/*/opengraph-image` — 홈·품목·비교·브랜드·질문별 동적 한국어 OG 카드 이미지(`1200×630`)
 
-# Google Gemini API 설정 (GEO_GEMINI_API_KEY 우선, 없으면 GEMINI_API_KEY 사용)
-GEMINI_API_KEY=your_gemini_api_key_here
-GEMINI_MODEL=gemini-3.5-flash-lite
+| 모바일 홈 (`390×844`) | 두 제품 1:1 대조표 (`1440×900`) | 모바일 품목 상세 (`390×844`) |
+| :---: | :---: | :---: |
+| ![모바일 홈](docs/screenshots/mobile-home.png) | ![데스크톱 1:1 비교](docs/screenshots/desktop-vs.png) | ![모바일 품목 상세](docs/screenshots/mobile-category.png) |
 
-# true일 경우 검증 스냅샷/로컬 데이터로 실행, false일 경우 GenRank.com API v2 및 Gemini 실시간 호출
-USE_MOCK_DATA=true
+## 5. 로컬 실행 방법
+
+```bash
+# 1. 의존성 설치
+npm install
+
+# 2. 개발 서버 실행 (API 키 없이 검증 스냅샷 data/beforebuy-snapshot.json으로 즉시 동작)
+npm run dev
+
+# 3. 타입 검사 & 프로덕션 빌드
+npx tsc --noEmit && npm run build
+npm run start
 ```
 
+### 스냅샷 갱신 (GenRank API 키 필요)
+
+한국 인덱스는 매주 일요일(KST) 갱신됩니다. 새 측정 주가 `completed`로 전환되면 아래 스크립트로 스냅샷을 갱신할 수 있습니다. 요청 간 2.2초 간격 제한과 `429 Retry-After` 자동 재시도가 내장되어 있습니다.
+
+```bash
+GENRANK_API_KEY="grk_..." bun run scripts/sync-beforebuy-snapshot.ts
+```
+
+배포 환경에서도 API 키를 서버 환경변수나 클라이언트에 하드코딩하지 않습니다. 추가 카테고리·브랜드를 실시간 검색하고 싶은 사용자는 화면 상단 **`실시간 조회 키`** 버튼으로 본인 키(`grk_...`)를 브라우저에만 저장해 서버 프록시를 통해 조회할 수 있습니다.
+
+## 6. 캐싱 및 예외 처리 원칙
+
+- **정적 스냅샷 + 인메모리 TTL 캐시:** 기본 7개 대표 품목은 `data/beforebuy-snapshot.json`에서 즉시 렌더링해 GenRank API 호출량과 응답 지연을 줄입니다. 실시간 확장 조회는 10분 TTL, `/runs` 신선도 확인은 5분 TTL로 캐싱합니다.
+- **빈 결과·지연·오류 대응:** 검색 결과가 없을 때 안내와 실시간 키 연결 동선을 제공하고, 응답이 2.5초를 넘기면 지연 안내 문구를 띄우며, `429`/`401`/네트워크 오류 시 재시도 버튼을 포함한 경고 배너를 표시합니다.
+- **출처 및 기준 시점 명시:** 모든 품목·비교·브랜드·질문 화면에 `GenRank.com` 해당 페이지 링크와 `week_start` 측정 주를 함께 표기합니다.
+
+## 7. 기술 스택
+
+- **Framework:** Next.js 16 (App Router, TypeScript), React 19, Tailwind CSS v4
+- **Typography:** Noto Serif KR (제목·에디토리얼 헤드라인), Noto Sans KR (본문·표·숫자)
+- **Icons:** Lucide React
+- **Dynamic OG:** `next/og` (`ImageResponse`) + Google Fonts `Noto Sans KR` 동적 서브셋
+- **Deployment:** Google Cloud Run (`asia-south1`)
+- **Attribution:** `출처: GenRank.com`

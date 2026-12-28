@@ -43,7 +43,7 @@ export async function GET(req: Request) {
       redirect: 'follow',
       signal: AbortSignal.timeout(5000),
       headers: {
-        'User-Agent': 'GEO-Ad-Planner/2.0',
+        'User-Agent': 'BeforeBuy/1.0',
       },
     });
 
