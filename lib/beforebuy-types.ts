@@ -241,7 +241,7 @@ export interface FreshnessStatus {
 export function getSiteBaseUrl(): string {
   return (
     process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
-    'https://geo-ad-planner-ebhfprakvq-el.a.run.app'
+    'https://beforebuy.cloud.run'
   ).replace(/\/+$/, '');
 }
 

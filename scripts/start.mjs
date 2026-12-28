@@ -9,7 +9,7 @@ const host = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 
 const nextCli = path.join(rootDir, 'node_modules', 'next', 'dist', 'bin', 'next');
 
-console.log(`Starting GEO-Ad Planner on http://localhost:${port}`);
+console.log(`Starting 결제 전야 (BeforeBuy) on http://localhost:${port}`);
 
 const child = spawn(process.execPath, [nextCli, 'start', '-H', host, '-p', port], {
   cwd: rootDir,

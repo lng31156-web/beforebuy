@@ -2,7 +2,8 @@
 
 **내일 큰 결제를 앞둔 전날 밤, 두 후보 중 무엇을 살지 한·미·일 실측 데이터에 내 기준 가중치를 더해 최종 판정을 받아 보는 소비자 매거진입니다.**
 
-- **라이브 서비스:** https://geo-ad-planner-ebhfprakvq-el.a.run.app
+- **라이브 서비스:** https://beforebuy.cloud.run
+- **저장소:** https://github.com/lng31156-web/beforebuy
 - **데이터 출처:** [GenRank.com](https://www.genrank.com/ko-kr) 공개 API v2 (`출처: GenRank.com`)
 - **기준 스냅샷:** 한국 주간 `2026-12-27` · 북미 월간 `2026-11-29` · 일본 월간 `2026-11-29` (측정 기준 `v7.3`)
 
