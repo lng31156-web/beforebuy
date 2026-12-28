@@ -733,7 +733,7 @@ function buildFallbackBlueprint(params: {
           : `${profile.taglineKo}\n— ${shortBrand}`,
         subcopy: heroSub.slice(0, 120),
         tags: (winningKws.length >= 3 ? winningKws : profile.flagshipOfferings).slice(0, 3),
-        heroCalloutLabel: isProduct ? 'READINESS' : weakest ? `${weakest.modelName} GAP` : 'GENRANK',
+        heroCalloutLabel: isProduct ? 'GROUNDING' : weakest ? `${weakest.modelName} GAP` : 'GENRANK',
         heroCalloutValue: isProduct
           ? `${result.proofOfData.geoPlan.geoReadinessScore}점`
           : weakest
@@ -751,10 +751,10 @@ function buildFallbackBlueprint(params: {
             ? `-${weakest.gapScore}%p`
             : `${result.gapAnalysis.extractedWinningKeywords.length}개`,
         bigStatLabel: isProduct
-          ? 'GEO 준비도 점수'
+          ? 'GenRank 데이터 정합도'
           : `${weakest?.modelName ?? 'AI'} 1위 대비 격차`,
         bigStatNote: isProduct
-          ? `일반 AI 기획안 대비 +${result.proofOfData.scoreDelta}점 향상`
+          ? `일반 AI 기획안 대비 정합도 +${result.proofOfData.scoreDelta}점`
           : `1위 ${weakest?.topBrand ?? result.gapAnalysis.topCompetitorBrand}(${weakest?.topMentionRate ?? 0}%) vs ${shortBrand}(${weakest?.myMentionRate ?? 0}%)`,
         metrics,
       },

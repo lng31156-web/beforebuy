@@ -47,7 +47,7 @@ export function ProofOfDataSection({
             style={{ color: theme.accent }}
             className="font-mono text-[11px] font-bold uppercase tracking-widest"
           >
-            Proof of Data · GenRank API 효과 정량 비교
+            Proof of Data · GenRank 데이터 정합도 검증 (Data Grounding)
           </p>
           <h2 className="mt-1.5 text-[22px] font-extrabold tracking-tight text-[#0B0F19] sm:text-2xl">
             일반 AI 단독 기획 vs GenRank 연동 GEO 기획
@@ -55,7 +55,7 @@ export function ProofOfDataSection({
         </div>
         <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[#0B0F19] px-3.5 py-1.5 font-mono text-xs font-bold text-white">
           <BarChart2 className="h-3.5 w-3.5" />
-          GEO 준비도 +{scoreDelta}점 상승
+          데이터 정합도 +{scoreDelta}점
         </span>
       </div>
 
@@ -121,7 +121,7 @@ export function ProofOfDataSection({
                 style={{ color: theme.border }}
                 className="font-mono text-base font-bold tabular-nums"
               >
-                (+{scoreDelta}점 상승)
+                (+{scoreDelta}점 정합도)
               </span>
             </div>
 
@@ -198,8 +198,8 @@ export function ProofOfDataSection({
         ))}
       </div>
 
-      <p className="mt-4 font-mono text-[11px] font-medium text-[#64748B]">
-        ※ LLM 임의 채점이 아닌 GenRank 실측 데이터 매칭 기반 코드 자동 산출 지표 (lib/metrics.ts)
+      <p className="mt-4 text-[11.5px] leading-[1.6] text-[#64748B]">
+        ※ 본 점수는 현재 GenRank.com 인덱스(1위 추천 키워드·상위 인용 도메인·실측 수치)가 기획안에 누락 없이 반영된 정도를 코드로 검증한 <strong className="font-semibold text-[#334155]">데이터 정합도(Data Grounding)</strong>이며, 실제 AI 추천 순위 상승 효과는 하단 4주 추적 KPI로 검증합니다.
       </p>
     </section>
   );

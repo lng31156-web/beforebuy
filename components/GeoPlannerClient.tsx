@@ -1037,7 +1037,7 @@ export function GeoPlannerClient() {
                       style={{ color: activeTheme.border }}
                       className="font-mono text-[10.5px] font-bold uppercase tracking-widest"
                     >
-                      GEO Readiness Score
+                      GenRank Data Grounding
                     </p>
                     <p className="mt-1.5 text-4xl font-extrabold leading-none tracking-tight text-white tabular-nums sm:text-5xl">
                       {result.proofOfData.geoPlan.geoReadinessScore}점
@@ -1046,7 +1046,7 @@ export function GeoPlannerClient() {
                       style={{ color: activeTheme.border }}
                       className="mt-2.5 font-mono text-xs font-bold tabular-nums"
                     >
-                      일반 AI 대비 +{result.proofOfData.scoreDelta}점 상승
+                      일반 AI 대비 정합도 +{result.proofOfData.scoreDelta}점
                     </p>
                   </div>
                 ) : (

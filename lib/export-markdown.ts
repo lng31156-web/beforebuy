@@ -37,9 +37,9 @@ export function buildGeoPlanMarkdown(result: GEOPlanResponse): string {
     lines.push(`- **데이터 출처:** ${sourceLabel}`);
     lines.push(`- **핵심 헤드라인:** ${productPlan.headline}`);
     lines.push('');
-    lines.push('## Proof of Data · GenRank API 효과 정량 비교');
+    lines.push('## Proof of Data · GenRank 데이터 정합도 검증 (Data Grounding)');
     lines.push(`- 일반 AI 단독 기획: **${proofOfData.baseline.geoReadinessScore}점** (키워드 ${proofOfData.baseline.keywordCoverage}% · 인용 적중 ${proofOfData.baseline.citationHitRate}% · 실측 근거 ${proofOfData.baseline.verifiedDataPoints}건)`);
-    lines.push(`- GenRank 연동 기획: **${proofOfData.geoPlan.geoReadinessScore}점 (+${proofOfData.scoreDelta}점 상승)** (키워드 ${proofOfData.geoPlan.keywordCoverage}% · 인용 적중 ${proofOfData.geoPlan.citationHitRate}% · 실측 근거 ${proofOfData.geoPlan.verifiedDataPoints}건)`);
+    lines.push(`- GenRank 연동 기획: **${proofOfData.geoPlan.geoReadinessScore}점 (정합도 +${proofOfData.scoreDelta}점)** (키워드 ${proofOfData.geoPlan.keywordCoverage}% · 인용 적중 ${proofOfData.geoPlan.citationHitRate}% · 실측 근거 ${proofOfData.geoPlan.verifiedDataPoints}건)`);
     lines.push('');
     lines.push('## 1. AI 진입 필수 스펙 (Must-Have Checklist)');
     for (const s of productPlan.mustHaveSpecs) {
@@ -73,9 +73,9 @@ export function buildGeoPlanMarkdown(result: GEOPlanResponse): string {
     lines.push(`- **분석 질의 의도:** ${genRankData.queryIntent}`);
     lines.push(`- **핵심 헤드라인:** ${executiveSummary.headline}`);
     lines.push('');
-    lines.push('## Proof of Data · GenRank API 효과 정량 비교');
+    lines.push('## Proof of Data · GenRank 데이터 정합도 검증 (Data Grounding)');
     lines.push(`- 일반 AI 단독 기획: **${proofOfData.baseline.geoReadinessScore}점** (키워드 ${proofOfData.baseline.keywordCoverage}% · 인용 적중 ${proofOfData.baseline.citationHitRate}% · 실측 근거 ${proofOfData.baseline.verifiedDataPoints}건)`);
-    lines.push(`- GenRank 연동 GEO 기획: **${proofOfData.geoPlan.geoReadinessScore}점 (+${proofOfData.scoreDelta}점 상승)** (키워드 ${proofOfData.geoPlan.keywordCoverage}% · 인용 적중 ${proofOfData.geoPlan.citationHitRate}% · 실측 근거 ${proofOfData.geoPlan.verifiedDataPoints}건)`);
+    lines.push(`- GenRank 연동 GEO 기획: **${proofOfData.geoPlan.geoReadinessScore}점 (정합도 +${proofOfData.scoreDelta}점)** (키워드 ${proofOfData.geoPlan.keywordCoverage}% · 인용 적중 ${proofOfData.geoPlan.citationHitRate}% · 실측 근거 ${proofOfData.geoPlan.verifiedDataPoints}건)`);
     lines.push('');
     lines.push('## 1. 핵심 진단 요약');
     lines.push(`- **현황 진단:** ${executiveSummary.diagnosis}`);
