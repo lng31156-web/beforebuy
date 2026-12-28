@@ -22,6 +22,7 @@ const GenerateRequestSchema = z.object({
   presetId: z.string().trim().optional(),
   categoryKey: z.string().trim().optional(),
   entityId: z.string().trim().optional(),
+  categoryExplicit: z.boolean().optional(),
   forceRefresh: z.boolean().optional(),
 });
 
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const { mode, category, presetId, categoryKey, entityId, forceRefresh } = parsed.data;
+    const { mode, category, presetId, categoryKey, entityId, categoryExplicit, forceRefresh } = parsed.data;
     const genRankApiKey = req.headers.get('x-genrank-api-key')?.trim() || undefined;
     const geminiApiKey = req.headers.get('x-gemini-api-key')?.trim() || undefined;
 
@@ -63,7 +64,7 @@ export async function POST(req: Request) {
     );
     const cacheKey = makeCacheKey(
       mode,
-      categoryKey ? `${category}::${categoryKey}` : category,
+      categoryExplicit && categoryKey ? `${category}::${categoryKey}` : category,
       entityId ? `${myBrand}::${entityId}` : myBrand,
       isLiveRequest
     );
@@ -90,13 +91,15 @@ export async function POST(req: Request) {
       genRankApiKey,
       categoryKey,
       entityId,
+      categoryExplicit,
     });
+    const effectiveCategory = genRankData.categoryNameKo || genRankData.category || category;
 
     // 2. 결핍(Gap) 분석 및 핵심 키워드·인용 채널 도출
     const gapAnalysis = analyzeGeoGap(genRankData);
 
     // 3. Proof of Data 비교용 일반 AI 단독 기획 Baseline
-    const baseline = buildGenericBaseline(category, myBrand, mode);
+    const baseline = buildGenericBaseline(effectiveCategory, myBrand, mode);
 
     const generatedAt = new Date().toISOString();
     const editionDate =
@@ -173,7 +176,7 @@ export async function POST(req: Request) {
       meta: {
         mode,
         presetId,
-        category,
+        category: effectiveCategory,
         myBrand: mode === 'product' ? productPlan?.productConceptSheet.workingTitle || myBrand : myBrand,
         generatedAt,
         editionDate,

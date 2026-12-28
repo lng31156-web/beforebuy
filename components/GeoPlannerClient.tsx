@@ -61,6 +61,7 @@ export function GeoPlannerClient() {
   const [myBrand, setMyBrand] = useState('');
   const [selectedCategoryKey, setSelectedCategoryKey] = useState<string | undefined>(undefined);
   const [selectedCategoryMeta, setSelectedCategoryMeta] = useState<string | null>(null);
+  const [categoryExplicit, setCategoryExplicit] = useState(false);
   const [selectedEntityId, setSelectedEntityId] = useState<string | undefined>(undefined);
   const [selectedBrandMeta, setSelectedBrandMeta] = useState<string | null>(null);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
@@ -227,6 +228,7 @@ export function GeoPlannerClient() {
     setActivePresetId(null);
     setSelectedCategoryKey(undefined);
     setSelectedCategoryMeta(null);
+    setCategoryExplicit(false);
     setSelectedEntityId(undefined);
     setSelectedBrandMeta(null);
     setError(null);
@@ -243,6 +245,7 @@ export function GeoPlannerClient() {
     myBrand?: string;
     presetId?: string;
     categoryKey?: string;
+    categoryExplicit?: boolean;
     entityId?: string;
     forceRefresh?: boolean;
   }) => {
@@ -289,6 +292,7 @@ export function GeoPlannerClient() {
           myBrand: params.mode === 'ad' ? cleanBrand : undefined,
           presetId: params.presetId,
           categoryKey: params.categoryKey,
+          categoryExplicit: params.categoryExplicit,
           entityId: params.entityId,
           forceRefresh: params.forceRefresh,
         }),
@@ -325,7 +329,15 @@ export function GeoPlannerClient() {
       }
 
       setLoadingStage(2);
-      setResult(payload as unknown as GEOPlanResponse);
+      const typedResult = payload as unknown as GEOPlanResponse;
+      setResult(typedResult);
+      if (
+        !params.categoryExplicit &&
+        typedResult.meta?.category &&
+        typedResult.meta.category !== cleanCategory
+      ) {
+        setCategory(typedResult.meta.category);
+      }
       window.setTimeout(() => {
         resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 60);
@@ -346,6 +358,7 @@ export function GeoPlannerClient() {
     setMyBrand(preset.myBrand);
     setSelectedCategoryKey(undefined);
     setSelectedCategoryMeta(null);
+    setCategoryExplicit(false);
     setSelectedEntityId(undefined);
     setSelectedBrandMeta(null);
     setActivePresetId(preset.id);
@@ -362,6 +375,7 @@ export function GeoPlannerClient() {
     setMyBrand('');
     setSelectedCategoryKey(undefined);
     setSelectedCategoryMeta(null);
+    setCategoryExplicit(false);
     setSelectedEntityId(undefined);
     setSelectedBrandMeta(null);
     setActivePresetId(preset.id);
@@ -384,6 +398,7 @@ export function GeoPlannerClient() {
         category,
         presetId: matched?.id,
         categoryKey: selectedCategoryKey,
+        categoryExplicit,
       });
       return;
     }
@@ -401,6 +416,7 @@ export function GeoPlannerClient() {
       myBrand,
       presetId: matchingPreset?.id,
       categoryKey: selectedCategoryKey,
+      categoryExplicit,
       entityId: selectedEntityId,
     });
   };
@@ -698,6 +714,7 @@ export function GeoPlannerClient() {
                       setCategory(e.target.value);
                       setSelectedCategoryKey(undefined);
                       setSelectedCategoryMeta(null);
+                      setCategoryExplicit(false);
                       setCatDropdownOpen(true);
                     }}
                     placeholder={
@@ -725,6 +742,7 @@ export function GeoPlannerClient() {
                           onClick={() => {
                             setCategory(item.nameKo);
                             setSelectedCategoryKey(item.key);
+                            setCategoryExplicit(true);
                             setSelectedCategoryMeta(`등록 카테고리 (${item.brands}개 브랜드)`);
                             setCatDropdownOpen(false);
                           }}
@@ -805,7 +823,8 @@ export function GeoPlannerClient() {
                               if (item.categoryKey && item.categoryNameKo) {
                                 setCategory(item.categoryNameKo);
                                 setSelectedCategoryKey(item.categoryKey);
-                                setSelectedCategoryMeta('자동 매칭됨');
+                                setCategoryExplicit(false);
+                                setSelectedCategoryMeta('주력 카테고리 자동 분석');
                               }
                               setBrandDropdownOpen(false);
                             }}

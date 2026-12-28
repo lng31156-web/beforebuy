@@ -81,6 +81,45 @@ interface GenRankEntityDetailResponse {
   }>;
 }
 
+interface GenRankEntityOverviewCategory {
+  key: string;
+  name_ko: string;
+  name_en: string;
+  level: number;
+  rank: number;
+  total?: number;
+  score?: number;
+  mentions_4w?: number;
+  questions?: number;
+}
+
+interface GenRankEntityOverviewResponse {
+  entity?: {
+    id: string;
+    slug?: string;
+    name: string;
+    categories?: Array<{
+      key: string;
+      name_ko: string;
+      name_en: string;
+      level: number;
+    }>;
+  };
+  categories?: GenRankEntityOverviewCategory[];
+  questions?: Array<{
+    slug: string;
+    text: string;
+    status: string;
+    inclusion_rate_4w?: number;
+    mean_rank?: number | null;
+  }>;
+  sources?: Array<{
+    domain: string;
+    type?: string;
+    answers: number;
+  }>;
+}
+
 interface GenRankMatrixResponse {
   meta?: {
     methodology_version?: string;
@@ -417,22 +456,61 @@ const CURATED_FEATURE_TERMS = [
   '무알코올',
   '편의점 맥주',
   '안주 페어링',
+  // 금융·핀테크
   '금리',
+  '금리 비교',
   '파킹통장',
   '수수료 면제',
+  '수수료 무료',
   '비대면',
+  '비대면 개설',
+  '즉시 이체',
   '모바일 앱',
   '체크카드',
+  '캐시백',
+  '포인트 현금화',
+  '자동 적립',
+  '모임통장',
   '적금',
   '예금',
   '신용대출',
   '환전',
   '연회비',
+  '연회비 무료',
+  // 커머스·배달
+  '새벽배송',
+  '무료배송',
+  '당일배송',
+  '빠른 배달',
+  '로켓배송',
+  '정기배송',
+  '멤버십 혜택',
+  '할인 쿠폰',
+  '최저가 비교',
+  // 커피·식음료
+  '다크로스트',
+  '라이트로스트',
+  '스페셜티 원두',
+  '산미 밸런스',
+  '에스프레소',
+  '디카페인',
+  '저당',
+  '고단백',
+  // 앱·피트니스·리빙
+  '오디오 가이드',
+  'GPS 기록',
+  '무료 플랜',
+  '초보자 코스',
+  '가성비',
+  '공간 활용',
+  '내구성',
 ];
 
 const HEADING_NOISE_RE =
-  /^(특징|추천|추천\s*(이유|대상|포인트|모델|제품|기준|조합|팁)|장점|단점|참고|참고할\s*점|비교|정리|요약|결론|주의|주의할\s*점|선택\s*기준|고르는\s*법|성분으로\s*고르기|핵심|가격대|저가형|중가형|고가형|앱이나\s*매장|팁|사용법|종합|총평|안주\s*상품|대용량\s*스낵|분류|구분|체크|문의|공식몰|예산|조건|출고가)/i;
+  /^(특징|추천|추천\s*(이유|대상|포인트|모델|제품|기준|조합|팁)|목적별|용도별|상황별|유형별|고르는\s*(팁|법)|선택\s*(팁|기준)|나중에\s*고려|고려하면\s*좋은|이런\s*분|장점|단점|장단점|총정리|비교\s*표|핵심\s*정리|한\s*줄\s*요약|tip\b|참고|참고할\s*점|비교|정리|요약|결론|주의|주의할\s*점|성분으로\s*고르기|핵심|가격대|저가형|중가형|고가형|앱이나\s*매장|팁|사용법|종합|총평|안주\s*상품|대용량\s*스낵|분류|구분|체크|문의|공식몰|예산|조건|출고가)/i;
 
+const BILINGUAL_BRAND_RE = /^[가-힣0-9·\s]{2,12}\s+[A-Za-z][A-Za-z0-9\s.&'-]{2,}$/;
+const DOMAIN_LIKE_RE = /\.[a-z]{2,}$/i;
 const SENTENCE_END_RE = /(요|다|면|세요|습니다|해요|좋아요|있어요|돼요|추천합니다|됩니다)\.?$/;
 
 function isCleanKeyword(raw: string, fallbackBrand: string): boolean {
@@ -441,7 +519,9 @@ function isCleanKeyword(raw: string, fallbackBrand: string): boolean {
   if (s === fallbackBrand || s.toLowerCase() === fallbackBrand.toLowerCase()) return false;
   if (/[|<>{}`]/.test(s)) return false;
   if (/http|www\.|genrank\.com/i.test(s)) return false;
-  if (/^[\d\s.,:;'"-]+$/.test(s)) return false;
+  if (DOMAIN_LIKE_RE.test(s)) return false;
+  if (BILINGUAL_BRAND_RE.test(s)) return false;
+  if (/^[\d\s.,:;'"%+-]+$/.test(s)) return false; // 숫자 및 단독 % 차단
   if (/^0\d/.test(s)) return false; // 잘린 연도(024년, 026년) 차단
   if (HEADING_NOISE_RE.test(s)) return false;
   if (SENTENCE_END_RE.test(s)) return false;
@@ -449,14 +529,20 @@ function isCleanKeyword(raw: string, fallbackBrand: string): boolean {
 }
 
 const BARE_COUNT_RE =
-  /^\d+\s*(종|가지|개|곳|위|명|분|원|회|대|년|월|일|주|단계|가지\s*이상)$/;
+  /^\d+\s*(종|가지|개|곳|위|명|분|원|회|대|년|월|일|주|단계|가지\s*이상|%)$/;
 
 function matchesExcludedName(candidate: string, excludeNorms: string[]): boolean {
   const cNorm = normalizeForCompare(candidate);
   if (!cNorm || cNorm.length < 2) return false;
+  const candidateTokens = candidate
+    .split(/[\s·,/]+/)
+    .map((tok) => normalizeForCompare(tok.replace(/(?:과|와|및|의|은|는|이|가)$/, '')))
+    .filter((tok) => tok.length >= 2);
   for (const ex of excludeNorms) {
-    if (!ex || ex.length < 3) continue;
-    if (cNorm === ex || (cNorm.length >= 4 && (ex.includes(cNorm) || cNorm.includes(ex)))) {
+    if (!ex || ex.length < 2) continue;
+    if (cNorm === ex) return true;
+    if (candidateTokens.some((tok) => tok === ex)) return true;
+    if (cNorm.length >= 4 && ex.length >= 4 && (ex.includes(cNorm) || cNorm.includes(ex))) {
       return true;
     }
   }
@@ -465,7 +551,7 @@ function matchesExcludedName(candidate: string, excludeNorms: string[]): boolean
 
 function extractWinningKeywords(
   rawText: string,
-  citations: Array<{ domain: string; title?: string | null }>,
+  _citations: Array<{ domain: string; title?: string | null }>,
   fallbackBrand: string,
   excludeNames: string[] = []
 ): string[] {
@@ -474,7 +560,7 @@ function extractWinningKeywords(
     new Set(
       [fallbackBrand, ...excludeNames]
         .map((n) => normalizeForCompare(n))
-        .filter((n) => n.length >= 3)
+        .filter((n) => n.length >= 2)
     )
   );
 
@@ -493,15 +579,29 @@ function extractWinningKeywords(
     return true;
   };
 
-  // 1) 정제된 수치/스펙 토큰 (단순 "7종"·"3개" 같은 카운트는 제외하고 실측 단위만 허용)
+  // 1) 정제된 물리적 스펙 단위 (단독 %·"7종" 제외) + 맥락 있는 한글 % 구절(예: 아라비카 100%, 적립률 5%)
   const specMatches = cleanText.matchAll(
-    /(?<!\d)(?:pH\s*\d+(?:\.\d+)?|[1-9]\d{0,2}(?:,\d{3})*(?:\.\d+)?\s*(?:W|Pa|°C|℃|%|dB|ml|mL|mg|g|L|시간))(?!\d)/gi
+    /(?<!\d)(?:pH\s*\d+(?:\.\d+)?|[1-9]\d{0,2}(?:,\d{3})*(?:\.\d+)?\s*(?:W|Pa|°C|℃|dB|ml|mL|mg|g|L|시간))(?!\d)/gi
   );
   for (const m of specMatches) {
     const clean = m[0].replace(/\s+/g, ' ').trim();
     if (canAdd(clean)) {
       keywords.add(clean);
       if (keywords.size >= 3) break;
+    }
+  }
+  if (keywords.size < 3) {
+    const ctxPctMatches = cleanText.matchAll(/[가-힣]{2,8}\s+[0-9]{1,3}(?:\.\d+)?%/g);
+    for (const m of ctxPctMatches) {
+      const clean = m[0].replace(/\s+/g, ' ').trim();
+      if (
+        canAdd(clean) &&
+        !/^(약|최대|평균|약간|전체|비중|대비|전년|전월|전주|기준|이상|이하|미만|초과|수준|증가|감소|상승|하락|차지|만에|에서|보다|까지|부터)\s/.test(clean) &&
+        !/^[가-힣]{1,7}(?:은|는|이|가|을|를|의|도|로|에서|만에|부터|까지)\s/.test(clean)
+      ) {
+        keywords.add(clean);
+        if (keywords.size >= 3) break;
+      }
     }
   }
 
@@ -513,16 +613,20 @@ function extractWinningKeywords(
     }
   }
 
-  // 3) 노이즈 필터 통과한 마크다운 볼드 핵심 구절 보강
+  // 3) 목록 머리말 직후의 브랜드명 볼드(`1. **스트라바**`, `- **쿠팡 Coupang**`) 제거 후 볼드 핵심 구절 보강
   if (keywords.size < 5) {
-    const boldMatches = cleanText.matchAll(/\*\*([^*]{2,26})\*\*/g);
+    const boldStripped = cleanText.replace(
+      /(?:^|\n)\s*(?:\d+[.)]|[-•*])\s*\*\*[^*\n]{1,36}\*\*/g,
+      '\n'
+    );
+    const boldMatches = boldStripped.matchAll(/\*\*([^*]{2,26})\*\*/g);
     for (const m of boldMatches) {
       const clean = m[1]
         .replace(/^\d+\.\s*/, '')
         .replace(/^['"`“”‘’]+|['"`“”‘’]+$/g, '')
         .replace(/[:;,|]+$/g, '')
         .replace(/^[:;,|]+/g, '')
-        .replace(/[()[\]]/g, '')
+        .replace(/[()[\]]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
       if (canAdd(clean) && !clean.includes('좋아한다면')) {
@@ -532,21 +636,46 @@ function extractWinningKeywords(
     }
   }
 
-  // 4) 여전히 3개 미만일 경우 genrank.com을 제외한 인용 도메인 보강
-  if (keywords.size < 3) {
-    for (const c of citations) {
-      if (c.domain && !/(^|\.)genrank\.com$/i.test(c.domain)) {
-        keywords.add(c.domain);
-      }
-      if (keywords.size >= 4) break;
-    }
-  }
-
-  if (keywords.size === 0) {
-    keywords.add(`${fallbackBrand} 핵심 스펙`);
-  }
-
   return Array.from(keywords).slice(0, 5);
+}
+
+/**
+ * GenRank /entities/{id}/overview의 실제 순위·언급량(mentions_4w) 기반으로
+ * 브랜드의 진짜 주력 카테고리를 자동 선택합니다. (우연한 1회 언급 카테고리 배제)
+ */
+function pickPrimaryCategoryFromOverview(
+  categories: GenRankEntityOverviewCategory[] | undefined,
+  brandName = ''
+): GenRankEntityOverviewCategory | null {
+  if (!categories || categories.length === 0) return null;
+  const nonRoot = categories.filter((c) => (c.level ?? 0) >= 2 && c.key !== 'orgs-brands');
+  const basePool = nonRoot.length > 0 ? nonRoot : categories;
+  const hint = brandName
+    ? BRAND_CATEGORY_HINTS.find((h) => h.brandRe.test(brandName))
+    : undefined;
+  const hintPool = hint
+    ? basePool.filter(
+        (c) => hint.catKeyRe.test(c.key) || hint.catNameRe.test(c.name_ko || '')
+      )
+    : [];
+  const pool = hintPool.length > 0 ? hintPool : basePool;
+  const steady = pool.filter((c) => (c.mentions_4w ?? 0) >= 2);
+  const candidates = steady.length > 0 ? steady : pool;
+
+  const sorted = [...candidates].sort((a, b) => {
+    const aRank = a.rank ?? 99999;
+    const bRank = b.rank ?? 99999;
+    if (aRank !== bRank) return aRank - bRank;
+    const aLv = a.level ?? 0;
+    const bLv = b.level ?? 0;
+    if (bLv !== aLv) return bLv - aLv;
+    const aM = a.mentions_4w ?? 0;
+    const bM = b.mentions_4w ?? 0;
+    if (bM !== aM) return bM - aM;
+    return (b.questions ?? 0) - (a.questions ?? 0);
+  });
+
+  return sorted[0] ?? null;
 }
 
 const BRAND_CATEGORY_HINTS: Array<{ brandRe: RegExp; catKeyRe: RegExp; catNameRe: RegExp }> = [
@@ -554,6 +683,16 @@ const BRAND_CATEGORY_HINTS: Array<{ brandRe: RegExp; catKeyRe: RegExp; catNameRe
     brandRe: /뱅크|은행|금융|카드|페이|대출|투자|증권|보험|핀테크|토스|카카오페이|네이버페이|신한|국민|우리|하나|농협|기업은행/,
     catKeyRe: /^services-financial/i,
     catNameRe: /은행|뱅킹|대출|카드|금융|결제|포인트|투자|증권|보험/,
+  },
+  {
+    brandRe: /배달|민족|배민|요기요|쿠팡이츠|컬리|마켓컬리|밀키트/,
+    catKeyRe: /^services-food/i,
+    catNameRe: /음식|배달|밀키트/,
+  },
+  {
+    brandRe: /쿠팡|네이버쇼핑|11번가|지마켓|G마켓|SSG|무신사|당근/,
+    catKeyRe: /ecommerce|shopping/i,
+    catNameRe: /쇼핑|커머스|오픈마켓/,
   },
   {
     brandRe: /샴푸|트리트먼트|뷰티|선크림|화장품|스킨|로션|크림|세럼|앰플|마스크|올리브영|닥터지|라보에이치|라운드랩|구달|아토팜/,
@@ -578,15 +717,30 @@ function pickBestEntityCategory(
 ): { key: string; name_ko: string; name_en: string; level: number } | null {
   if (!categories || categories.length === 0) return null;
 
-  const leaf = categories.filter((c) => (c.level ?? 0) >= 3);
-  const mid = categories.filter((c) => (c.level ?? 0) === 2);
-  const pool = leaf.length > 0 ? leaf : mid.length > 0 ? mid : categories;
-
   const hint = BRAND_CATEGORY_HINTS.find((h) => h.brandRe.test(brandName));
+  const hintMatchesLevel2 = Boolean(
+    hint &&
+      categories.some(
+        (c) => (c.level ?? 0) === 2 && (hint.catKeyRe.test(c.key) || hint.catNameRe.test(c.name_ko || ''))
+      )
+  );
+  const leaf = categories.filter((c) => (c.level ?? 0) >= 3);
+  const midAndLeaf = categories.filter((c) => (c.level ?? 0) >= 2);
+  const mid = categories.filter((c) => (c.level ?? 0) === 2);
+  const pool = hintMatchesLevel2
+    ? midAndLeaf
+    : leaf.length > 0
+      ? leaf
+      : mid.length > 0
+        ? mid
+        : categories;
+
+  const isCodingBrand = /코딩|부트캠프|개발|학원|교육|프로그래밍|스파르타|패스트캠퍼스/.test(brandName);
 
   const scored = [...pool].sort((a, b) => {
     const scoreOf = (c: { key: string; name_ko: string; level: number }) => {
       let s = (c.level ?? 0) * 10;
+      if (c.key === 'services-education-coding' && !isCodingBrand) s -= 60;
       if (hint) {
         if (hint.catKeyRe.test(c.key)) s += 100;
         if (hint.catNameRe.test(c.name_ko || '')) s += 60;
@@ -640,17 +794,21 @@ function pickBestCategory(
 function pickBestEntity(
   items: GenRankEntitySearchItem[],
   brandQuery: string,
-  categoryKey: string
+  categoryKey?: string,
+  allowFallbackToAll = false
 ): GenRankEntitySearchItem | null {
   if (items.length === 0) return null;
-  const inCat = items.filter((e) =>
-    (e.categories ?? []).some((c) => c.key === categoryKey)
-  );
-  if (inCat.length === 0) return null;
+  const inCat = categoryKey
+    ? items.filter((e) =>
+        (e.categories ?? []).some((c) => c.key === categoryKey)
+      )
+    : [];
+  const pool = inCat.length > 0 ? inCat : !categoryKey || allowFallbackToAll ? items : [];
+  if (pool.length === 0) return null;
 
   const strippedQuery = brandQuery.replace(/\([^)]*\)/g, ' ').trim();
   const qNorm = normalizeForCompare(strippedQuery || brandQuery);
-  return [...inCat].sort((a, b) => {
+  return [...pool].sort((a, b) => {
     const aExact = normalizeForCompare(a.name) === qNorm ? 1 : 0;
     const bExact = normalizeForCompare(b.name) === qNorm ? 1 : 0;
     if (aExact !== bExact) return bExact - aExact;
@@ -825,6 +983,7 @@ export async function fetchGenRankFromApi(
     apiKey?: string;
     categoryKey?: string;
     entityId?: string;
+    categoryExplicit?: boolean;
   }
 ): Promise<GenRankData> {
   const apiKey = opts?.apiKey?.trim() || process.env.GENRANK_API_KEY?.trim();
@@ -836,24 +995,59 @@ export async function fetchGenRankFromApi(
     );
   }
 
-  const cacheKey = `v2::${baseUrl}::${opts?.categoryKey || normalizeForCompare(category)}::${opts?.entityId || normalizeForCompare(myBrand)}`;
+  const cacheKey = `v3::${baseUrl}::${opts?.categoryExplicit ? opts?.categoryKey || normalizeForCompare(category) : 'auto'}::${opts?.entityId || normalizeForCompare(myBrand)}`;
   const cached = getApiCache().get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
     return cached.data;
   }
 
-  // 1 & 2. 카테고리 및 브랜드 병렬 검색 (자동완성에서 key/id를 이미 선택한 경우 건너뜀)
-  const [catSearch, entityCandidates] = await Promise.all([
-    opts?.categoryKey
+  // 1 & 2. 카테고리 및 브랜드 검색 (entityId가 있으면 overview를 즉시 조회해 주력 카테고리 확정)
+  const [catSearch, entityCandidates, preOverview] = await Promise.all([
+    opts?.categoryExplicit && opts?.categoryKey
       ? Promise.resolve<GenRankCategoryItem | null>(null)
-      : searchCategoryWithFallback(category, apiKey, baseUrl),
+      : searchCategoryWithFallback(category, apiKey, baseUrl).catch(() => null),
     opts?.entityId
       ? Promise.resolve<GenRankEntitySearchItem[]>([])
       : searchEntitiesWithFallback(myBrand, apiKey, baseUrl),
+    opts?.entityId
+      ? genRankGet<GenRankEntityOverviewResponse>(
+          `/entities/${encodeURIComponent(opts.entityId.trim())}/overview?language=ko`,
+          apiKey,
+          baseUrl
+        ).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   let categoryKey = opts?.categoryKey?.trim() || catSearch?.key;
   let categoryNameKo = catSearch?.name_ko || category;
+
+  const matchedEntity = opts?.entityId
+    ? ({ id: opts.entityId.trim(), name: myBrand } as GenRankEntitySearchItem)
+    : pickBestEntity(entityCandidates, myBrand, categoryKey, !opts?.categoryExplicit);
+
+  // overview가 아직 없으면 matchedEntity 기준으로 1회 조회 (/entities/{id} + /graph 통합 대체)
+  const entityOverview =
+    preOverview ??
+    (matchedEntity
+      ? await genRankGet<GenRankEntityOverviewResponse>(
+          `/entities/${encodeURIComponent(matchedEntity.id)}/overview?language=ko`,
+          apiKey,
+          baseUrl
+        ).catch(() => null)
+      : null);
+
+  // 사용자가 카테고리 드롭다운에서 명시적으로 고르지 않았다면,
+  // overview.categories의 실제 순위·언급량(mentions_4w >= 2 우선) 기반으로 주력 카테고리 자동 확정
+  if (!opts?.categoryExplicit && entityOverview?.categories?.length) {
+    const primaryCat = pickPrimaryCategoryFromOverview(
+      entityOverview.categories,
+      entityOverview.entity?.name || myBrand
+    );
+    if (primaryCat) {
+      categoryKey = primaryCat.key;
+      categoryNameKo = primaryCat.name_ko || primaryCat.name_en || category;
+    }
+  }
 
   if (!categoryKey && entityCandidates[0]?.categories?.length) {
     const bestCat = pickBestEntityCategory(
@@ -870,13 +1064,9 @@ export async function fetchGenRankFromApi(
     throw new Error(`"${category}"에 해당하는 GenRank.com 카테고리를 찾지 못했습니다.`);
   }
 
-  const matchedEntity = opts?.entityId
-    ? ({ id: opts.entityId.trim(), name: myBrand } as GenRankEntitySearchItem)
-    : pickBestEntity(entityCandidates, myBrand, categoryKey);
-
-  // 3, 4, 5, 5.5. 매트릭스 · 인용 출처 · 질문 목록 · 브랜드 상세(연관 질문) 병렬 조회
+  // 3, 4, 5. 확정된 주력 카테고리 기준으로 매트릭스 · 인용 출처 · 질문 목록 병렬 조회
   const pinParam = matchedEntity ? `&pin=${encodeURIComponent(matchedEntity.id)}` : '';
-  const [matrix, citationsRes, questionsRes, entityDetail] = await Promise.all([
+  const [matrix, citationsRes, questionsRes] = await Promise.all([
     genRankGet<GenRankMatrixResponse>(
       `/categories/${encodeURIComponent(categoryKey)}/matrix?language=ko&limit=15${pinParam}`,
       apiKey,
@@ -892,28 +1082,20 @@ export async function fetchGenRankFromApi(
       apiKey,
       baseUrl
     ),
-    matchedEntity
-      ? genRankGet<GenRankEntityDetailResponse>(
-          `/entities/${encodeURIComponent(matchedEntity.id)}?language=ko`,
-          apiKey,
-          baseUrl
-        ).catch(() => null)
-      : Promise.resolve(null),
   ]);
 
-  // 만약 전달된 categoryKey가 L1 루트(예: software)인데 브랜드 상세에 L3 리프 카테고리가 있다면 표시 보정
-  if (opts?.categoryKey && matrix.category?.name_ko) {
+  if (matrix.category?.name_ko) {
     categoryNameKo = matrix.category.name_ko;
   }
 
   // 질문 선택 우선순위:
-  // 1) 브랜드 상세의 active 질문 중 현재 카테고리 질문 목록과 교집합이 되는 질문
-  // 2) 브랜드 상세의 active 질문 중 카테고리 토큰 일치 또는 언급률 최고 질문
+  // 1) overview.questions의 active 질문 중 확정된 카테고리 질문 목록과 교집합인 질문
+  // 2) overview.questions의 active 질문 중 카테고리/브랜드 토큰 일치 또는 언급률 최고 질문
   // 3) 카테고리 질문 목록 중 카테고리/브랜드 토큰 일치 질문
   // 4) 최후 폴백: activeQuestions[0]
   const activeQuestions = (questionsRes.questions ?? []).filter((q) => q.status === 'active');
   const activeCatSlugs = new Set(activeQuestions.map((q) => q.slug));
-  const entityActiveQuestions = (entityDetail?.questions ?? []).filter((q) => q.status === 'active');
+  const entityActiveQuestions = (entityOverview?.questions ?? []).filter((q) => q.status === 'active');
   const catTokens = tokenizeQuery(categoryNameKo || category);
   const brandTokens = tokenizeQuery(myBrand);
 
@@ -944,23 +1126,14 @@ export async function fetchGenRankFromApi(
     activeQuestions[0] ??
     null;
 
-  // 6 & 7. 선택 질문 AI 원문 답변 + 브랜드 인용 도메인 그래프 병렬 조회
-  const [questionResults, entityGraph] = await Promise.all([
-    selectedQuestion
-      ? genRankGet<GenRankQuestionResultsResponse>(
-          `/questions/${encodeURIComponent(selectedQuestion.slug)}/results?language=ko`,
-          apiKey,
-          baseUrl
-        ).catch(() => null)
-      : Promise.resolve(null),
-    matchedEntity
-      ? genRankGet<GenRankEntityGraphResponse>(
-          `/entities/${encodeURIComponent(matchedEntity.id)}/graph?language=ko&limit=20`,
-          apiKey,
-          baseUrl
-        ).catch(() => null)
-      : Promise.resolve(null),
-  ]);
+  // 6. 선택 질문 AI 원문 답변 조회
+  const questionResults = selectedQuestion
+    ? await genRankGet<GenRankQuestionResultsResponse>(
+        `/questions/${encodeURIComponent(selectedQuestion.slug)}/results?language=ko`,
+        apiKey,
+        baseUrl
+      ).catch(() => null)
+    : null;
 
   // 모델별(6개 한국 AI 서비스) 순위·언급률·사각지대 산출
   const myRow = matchedEntity
@@ -1005,7 +1178,7 @@ export async function fetchGenRankFromApi(
       topMentionRate,
       gapScore,
       isBlindSpot,
-      samplePrompt: selectedQuestion?.text || `${category} 추천해 줘`,
+      samplePrompt: selectedQuestion?.text || `${categoryNameKo} 추천해 줘`,
     };
   });
 
@@ -1048,24 +1221,37 @@ export async function fetchGenRankFromApi(
         citedReasons.push(`${mapped.modelName} 실측 답변에서 ${rankNum}위로 언급`);
       }
 
+      const extracted = extractWinningKeywords(rawText, citeList, topEnt.name, [
+        ...excludeEntityNames,
+        ...respEntityNames,
+      ]);
       topCompetitors.push({
         rank: rankNum,
         brandName: topEnt.name,
         modelId: mapped.modelId,
         modelName: mapped.modelName,
         rawAnswerExcerpt: cleanAnswerExcerpt(rawText, 280),
-        winningKeywords: extractWinningKeywords(rawText, citeList, topEnt.name, [
-          ...excludeEntityNames,
-          ...respEntityNames,
-        ]),
+        winningKeywords: extracted,
         citedReasons,
       });
     }
   }
 
+  // 전체 유효 키워드가 2개 미만일 때 도메인명이 아닌 깔끔한 기준 문구로 보강
+  const totalUniqueKw = new Set(topCompetitors.flatMap((c) => c.winningKeywords)).size;
+  if (totalUniqueKw < 2 && topCompetitors.length > 0) {
+    topCompetitors[0].winningKeywords = Array.from(
+      new Set([
+        ...topCompetitors[0].winningKeywords,
+        `${categoryNameKo} 핵심 비교 기준`,
+        `${categoryNameKo} 실사용자 검증`,
+      ])
+    ).slice(0, 5);
+  }
+
   // 인용 출처 도메인 비중 (상위 5개, genrank.com 자기 인용 제외)
   const graphSourceMap = new Map<string, number>();
-  for (const s of entityGraph?.sources ?? []) {
+  for (const s of entityOverview?.sources ?? []) {
     graphSourceMap.set(s.domain.toLowerCase(), s.answers);
   }
   const totalSurfaceAnswers = Math.max(
@@ -1108,7 +1294,7 @@ export async function fetchGenRankFromApi(
   const fetchedAt = new Date().toISOString();
 
   const result: GenRankData = {
-    category,
+    category: categoryNameKo || category,
     myBrand,
     queryIntent:
       selectedQuestion?.text || `${categoryNameKo} 구매 전 AI 6개 서비스 추천·비교 질의`,
@@ -1802,6 +1988,7 @@ export async function getGenRankData(params: {
   genRankApiKey?: string;
   categoryKey?: string;
   entityId?: string;
+  categoryExplicit?: boolean;
 }): Promise<GenRankData> {
   const trimmedCategory = params.category.trim();
   const trimmedBrand = params.myBrand.trim();
@@ -1815,6 +2002,7 @@ export async function getGenRankData(params: {
       apiKey: userApiKey || serverApiKey,
       categoryKey: params.categoryKey,
       entityId: params.entityId,
+      categoryExplicit: params.categoryExplicit,
     });
   }
 
