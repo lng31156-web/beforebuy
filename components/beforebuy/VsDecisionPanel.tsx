@@ -8,7 +8,6 @@ import type {
   VerdictResult,
   WeightedComparisonResult,
 } from '@/lib/beforebuy-decision';
-import { useCompare } from './CompareContext';
 
 interface VsDecisionPanelProps {
   initialComparison: WeightedComparisonResult;
@@ -32,8 +31,6 @@ export function VsDecisionPanel({
   presets,
   weightMeta,
 }: VsDecisionPanelProps) {
-  const { genRankApiKey, geminiApiKey } = useCompare();
-
   const [comparison, setComparison] = useState<WeightedComparisonResult>(initialComparison);
   const [verdict, setVerdict] = useState<VerdictResult>(initialVerdict);
   const [activePreset, setActivePreset] = useState<DecisionPresetId>(initialComparison.presetId);
@@ -51,15 +48,11 @@ export function VsDecisionPanel({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (genRankApiKey) headers['x-genrank-key'] = genRankApiKey;
-      if (geminiApiKey) headers['x-gemini-key'] = geminiApiKey;
-
       const res = await fetch('/api/beforebuy/verdict', {
         method: 'POST',
-        headers,
+        headers: {
+          'Content-Type': 'application/json',
+        },
         body: JSON.stringify({
           categoryKey: initialComparison.categoryKey,
           slugA: initialComparison.sideA.slug,

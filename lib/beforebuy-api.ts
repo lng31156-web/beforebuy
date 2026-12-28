@@ -896,10 +896,10 @@ export async function getCategoryFactCheck(
   const snapCat = snap?.categories.find((c) => c.key === categoryKey) ?? null;
 
   const apiKey = resolveGenRankKey(callerKey);
-  if (snapCat && !callerKey) {
+  if (snapCat) {
     return snapCat;
   }
-  if (!apiKey) return snapCat;
+  if (!apiKey) return null;
 
   try {
     return await fetchCategoryLive(categoryKey, apiKey);

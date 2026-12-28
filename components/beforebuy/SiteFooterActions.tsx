@@ -5,7 +5,7 @@ import { KeyRound, RefreshCw } from 'lucide-react';
 import { useCompare } from './CompareContext';
 
 export function SiteFooterActions({ koWeek }: { koWeek: string }) {
-  const { genRankApiKey, geminiApiKey, setKeyModalOpen } = useCompare();
+  const { genRankConnected, geminiConnected, setKeyModalOpen } = useCompare();
   const [checking, setChecking] = useState(false);
   const [freshnessMsg, setFreshnessMsg] = useState<string | null>(null);
 
@@ -13,9 +13,7 @@ export function SiteFooterActions({ koWeek }: { koWeek: string }) {
     setChecking(true);
     setFreshnessMsg(null);
     try {
-      const headers: Record<string, string> = {};
-      if (genRankApiKey) headers['x-genrank-key'] = genRankApiKey;
-      const res = await fetch('/api/beforebuy/freshness', { headers });
+      const res = await fetch('/api/beforebuy/freshness');
       const data = (await res.json()) as { message?: string };
       setFreshnessMsg(data.message || '이번 주 측정 자료 확인을 마쳤습니다.');
     } catch {
@@ -25,7 +23,7 @@ export function SiteFooterActions({ koWeek }: { koWeek: string }) {
     }
   };
 
-  const hasAnyKey = Boolean(genRankApiKey || geminiApiKey);
+  const hasAnyKey = genRankConnected || geminiConnected;
 
   return (
     <div className="space-y-2">
@@ -55,7 +53,7 @@ export function SiteFooterActions({ koWeek }: { koWeek: string }) {
           className="inline-flex items-center gap-1.5 underline decoration-[#3E3A33] underline-offset-4 transition-colors hover:text-[#C9A96E]"
         >
           <KeyRound className="h-3 w-3" />
-          <span>{hasAnyKey ? '키 연결됨 (수정)' : '추가 검색·판정 키 연결 (선택)'}</span>
+          <span>{hasAnyKey ? '키 연결됨 (관리)' : '추가 검색·판정 키 연결 (선택)'}</span>
         </button>
       </div>
       {freshnessMsg && (

@@ -25,6 +25,7 @@ import { SaveCompareButton } from '@/components/beforebuy/CategoryActionButtons'
 import { VsDecisionPanel } from '@/components/beforebuy/VsDecisionPanel';
 import { VsWorkbenchClient } from '@/components/beforebuy/VsWorkbenchClient';
 import { DomainFavicon } from '@/components/DomainFavicon';
+import { readSessionKeys } from '@/lib/beforebuy-session';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,7 +42,8 @@ export async function generateMetadata({
   params: Promise<{ key: string; slugA: string; slugB: string }>;
 }): Promise<Metadata> {
   const { key, slugA, slugB } = await params;
-  const cat = await getCategoryFactCheck(decodeSlugSegment(key));
+  const { genRankKey } = await readSessionKeys();
+  const cat = await getCategoryFactCheck(decodeSlugSegment(key), genRankKey);
   const brandA = cat?.rankingsKo.find((r) => r.slug === decodeSlugSegment(slugA));
   const brandB = cat?.rankingsKo.find((r) => r.slug === decodeSlugSegment(slugB));
   if (!cat || !brandA || !brandB) return { title: '두 제품 비교' };
@@ -66,7 +68,8 @@ export default async function VsPage({
   params: Promise<{ key: string; slugA: string; slugB: string }>;
 }) {
   const { key, slugA, slugB } = await params;
-  const cat = await getCategoryFactCheck(decodeSlugSegment(key));
+  const { genRankKey } = await readSessionKeys();
+  const cat = await getCategoryFactCheck(decodeSlugSegment(key), genRankKey);
   if (!cat) notFound();
 
   const itemA = cat.rankingsKo.find((r) => r.slug === decodeSlugSegment(slugA));

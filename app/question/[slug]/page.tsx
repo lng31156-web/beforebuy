@@ -10,6 +10,7 @@ import {
 } from '@/lib/beforebuy-types';
 import { GenRankLink } from '@/components/beforebuy/GenRankLink';
 import { DomainFavicon } from '@/components/DomainFavicon';
+import { readSessionKeys } from '@/lib/beforebuy-session';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,8 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const detail = await getQuestionDetailBySlug(decodeSlugSegment(slug));
+  const { genRankKey } = await readSessionKeys();
+  const detail = await getQuestionDetailBySlug(decodeSlugSegment(slug), genRankKey);
   if (!detail) return { title: '질문 답변 상세' };
   const siteUrl = getSiteBaseUrl();
   const url = `${siteUrl}/question/${encodeSlugSegment(detail.slug)}`;
@@ -42,7 +44,8 @@ export default async function QuestionDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const detail = await getQuestionDetailBySlug(decodeSlugSegment(slug));
+  const { genRankKey } = await readSessionKeys();
+  const detail = await getQuestionDetailBySlug(decodeSlugSegment(slug), genRankKey);
   if (!detail) notFound();
 
   return (

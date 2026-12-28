@@ -13,6 +13,7 @@ import {
 import { GenRankLink } from '@/components/beforebuy/GenRankLink';
 import { SaveCompareButton } from '@/components/beforebuy/CategoryActionButtons';
 import { DomainFavicon } from '@/components/DomainFavicon';
+import { readSessionKeys } from '@/lib/beforebuy-session';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,8 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const hit = await getBrandDetailBySlug(decodeSlugSegment(slug));
+  const { genRankKey } = await readSessionKeys();
+  const hit = await getBrandDetailBySlug(decodeSlugSegment(slug), genRankKey);
   if (!hit) return { title: '브랜드를 찾을 수 없습니다' };
   const { brand, category } = hit;
   const siteUrl = getSiteBaseUrl();
@@ -47,7 +49,8 @@ export default async function BrandDetailPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const hit = await getBrandDetailBySlug(decodeSlugSegment(slug));
+  const { genRankKey } = await readSessionKeys();
+  const hit = await getBrandDetailBySlug(decodeSlugSegment(slug), genRankKey);
   if (!hit) notFound();
 
   const { brand, category } = hit;

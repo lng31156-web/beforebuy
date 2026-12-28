@@ -11,6 +11,7 @@ import {
 import { GenRankLink } from '@/components/beforebuy/GenRankLink';
 import { SaveCompareButton } from '@/components/beforebuy/CategoryActionButtons';
 import { DomainFavicon } from '@/components/DomainFavicon';
+import { readSessionKeys } from '@/lib/beforebuy-session';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,7 +21,8 @@ export async function generateMetadata({
   params: Promise<{ key: string }>;
 }): Promise<Metadata> {
   const { key } = await params;
-  const cat = await getCategoryFactCheck(decodeURIComponent(key));
+  const { genRankKey } = await readSessionKeys();
+  const cat = await getCategoryFactCheck(decodeURIComponent(key), genRankKey);
   if (!cat) return { title: '품목을 찾을 수 없습니다' };
   const siteUrl = getSiteBaseUrl();
   const url = `${siteUrl}/category/${encodeURIComponent(cat.key)}`;
@@ -44,7 +46,8 @@ export default async function CategoryDetailPage({
 }) {
   const { key } = await params;
   const decodedKey = decodeURIComponent(key);
-  const cat = await getCategoryFactCheck(decodedKey);
+  const { genRankKey } = await readSessionKeys();
+  const cat = await getCategoryFactCheck(decodedKey, genRankKey);
   if (!cat) notFound();
 
   const topA = cat.rankingsKo[0];

@@ -31,10 +31,10 @@ export interface WatchAlert {
 
 interface CompareContextValue {
   items: SavedCompareItem[];
-  genRankApiKey: string;
-  setGenRankApiKey: (key: string) => void;
-  geminiApiKey: string;
-  setGeminiApiKey: (key: string) => void;
+  genRankConnected: boolean;
+  geminiConnected: boolean;
+  setKeyStatus: (status: { genRankConnected: boolean; geminiConnected: boolean }) => void;
+  refreshKeyStatus: () => Promise<void>;
   toggleItem: (item: Omit<SavedCompareItem, 'savedAt'>) => void;
   removeItem: (categoryKey: string, slug: string) => void;
   clearAll: () => void;
@@ -46,19 +46,34 @@ interface CompareContextValue {
 }
 
 const STORAGE_KEY = 'beforebuy:compare-tray:v1';
-const API_KEY_STORAGE = 'beforebuy:genrank-api-key:v1';
-const GEMINI_KEY_STORAGE = 'beforebuy:gemini-api-key:v1';
+const LEGACY_GENRANK_KEY = 'beforebuy:genrank-api-key:v1';
+const LEGACY_GEMINI_KEY = 'beforebuy:gemini-api-key:v1';
 const MAX_COMPARE_ITEMS = 3;
 
 const CompareContext = createContext<CompareContextValue | null>(null);
 
 export function CompareProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<SavedCompareItem[]>([]);
-  const [genRankApiKey, setGenRankApiKeyState] = useState('');
-  const [geminiApiKey, setGeminiApiKeyState] = useState('');
+  const [genRankConnected, setGenRankConnected] = useState(false);
+  const [geminiConnected, setGeminiConnected] = useState(false);
   const [hydrated, setHydrated] = useState(false);
   const [lastLimitNotice, setLastLimitNotice] = useState<string | null>(null);
   const [keyModalOpen, setKeyModalOpen] = useState(false);
+
+  const refreshKeyStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/beforebuy/session-keys', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        genRankConnected?: boolean;
+        geminiConnected?: boolean;
+      };
+      setGenRankConnected(Boolean(data.genRankConnected));
+      setGeminiConnected(Boolean(data.geminiConnected));
+    } catch {
+      // ignore transient error
+    }
+  }, []);
 
   useEffect(() => {
     try {
@@ -69,16 +84,16 @@ export function CompareProvider({ children }: { children: ReactNode }) {
           setItems(parsed.slice(0, MAX_COMPARE_ITEMS));
         }
       }
-      const savedKey = window.localStorage.getItem(API_KEY_STORAGE);
-      if (savedKey) setGenRankApiKeyState(savedKey);
-      const savedGemini = window.localStorage.getItem(GEMINI_KEY_STORAGE);
-      if (savedGemini) setGeminiApiKeyState(savedGemini);
+      // Remove legacy plaintext API keys if any were stored in localStorage
+      window.localStorage.removeItem(LEGACY_GENRANK_KEY);
+      window.localStorage.removeItem(LEGACY_GEMINI_KEY);
     } catch {
       // ignore corrupted local storage
     } finally {
       setHydrated(true);
     }
-  }, []);
+    void refreshKeyStatus();
+  }, [refreshKeyStatus]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -89,27 +104,13 @@ export function CompareProvider({ children }: { children: ReactNode }) {
     }
   }, [items, hydrated]);
 
-  const setGenRankApiKey = useCallback((key: string) => {
-    const clean = key.trim();
-    setGenRankApiKeyState(clean);
-    try {
-      if (clean) window.localStorage.setItem(API_KEY_STORAGE, clean);
-      else window.localStorage.removeItem(API_KEY_STORAGE);
-    } catch {
-      // ignore
-    }
-  }, []);
-
-  const setGeminiApiKey = useCallback((key: string) => {
-    const clean = key.trim();
-    setGeminiApiKeyState(clean);
-    try {
-      if (clean) window.localStorage.setItem(GEMINI_KEY_STORAGE, clean);
-      else window.localStorage.removeItem(GEMINI_KEY_STORAGE);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const setKeyStatus = useCallback(
+    (status: { genRankConnected: boolean; geminiConnected: boolean }) => {
+      setGenRankConnected(Boolean(status.genRankConnected));
+      setGeminiConnected(Boolean(status.geminiConnected));
+    },
+    []
+  );
 
   const toggleItem = useCallback((item: Omit<SavedCompareItem, 'savedAt'>) => {
     setItems((prev) => {
@@ -160,10 +161,10 @@ export function CompareProvider({ children }: { children: ReactNode }) {
   const value = useMemo<CompareContextValue>(
     () => ({
       items,
-      genRankApiKey,
-      setGenRankApiKey,
-      geminiApiKey,
-      setGeminiApiKey,
+      genRankConnected,
+      geminiConnected,
+      setKeyStatus,
+      refreshKeyStatus,
       toggleItem,
       removeItem,
       clearAll,
@@ -175,10 +176,10 @@ export function CompareProvider({ children }: { children: ReactNode }) {
     }),
     [
       items,
-      genRankApiKey,
-      setGenRankApiKey,
-      geminiApiKey,
-      setGeminiApiKey,
+      genRankConnected,
+      geminiConnected,
+      setKeyStatus,
+      refreshKeyStatus,
       toggleItem,
       removeItem,
       clearAll,

@@ -10,6 +10,7 @@ import {
   type DecisionPresetId,
   type DecisionWeights,
 } from '@/lib/beforebuy-decision';
+import { readSessionKeys } from '@/lib/beforebuy-session';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,7 +46,9 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const callerGenRankKey = req.headers.get('x-genrank-key')?.trim() || undefined;
+  const session = await readSessionKeys();
+  const callerGenRankKey =
+    req.headers.get('x-genrank-key')?.trim() || session.genRankKey;
   const cat = await getCategoryFactCheck(categoryKey, callerGenRankKey);
   if (!cat) {
     return NextResponse.json(
@@ -72,8 +75,9 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 2. Live Gemini call if caller or server key is available
-  const callerGeminiKey = req.headers.get('x-gemini-key')?.trim();
+  // 2. Live Gemini call if caller header, session cookie, or server key is available
+  const callerGeminiKey =
+    req.headers.get('x-gemini-key')?.trim() || session.geminiKey;
   const serverGeminiKey = (
     process.env.GEO_GEMINI_API_KEY ||
     process.env.GEMINI_API_KEY ||

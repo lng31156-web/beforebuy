@@ -29,7 +29,7 @@ interface SearchHit {
 const QUICK_CHIPS = ['유모차', '로보락', '선크림', '매트리스'];
 
 export function HomeExplorerClient() {
-  const { genRankApiKey, setKeyModalOpen } = useCompare();
+  const { setKeyModalOpen } = useCompare();
 
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
@@ -53,11 +53,8 @@ export function HomeExplorerClient() {
 
     const slowTimer = window.setTimeout(() => setSlowNotice(true), 2500);
     try {
-      const headers: Record<string, string> = {};
-      if (genRankApiKey) headers['x-genrank-key'] = genRankApiKey;
       const res = await fetch(
-        `/api/beforebuy/search?q=${encodeURIComponent(trimmed)}`,
-        { headers }
+        `/api/beforebuy/search?q=${encodeURIComponent(trimmed)}`
       );
       const data = await res.json();
       if (!res.ok) {

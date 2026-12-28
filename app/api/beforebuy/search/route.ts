@@ -5,6 +5,7 @@ import {
   loadBeforeBuySnapshot,
   resolveGenRankKey,
 } from '@/lib/beforebuy-api';
+import { readSessionKeys } from '@/lib/beforebuy-session';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -81,7 +82,8 @@ export async function GET(req: Request) {
     }
   }
 
-  const callerKey = req.headers.get('x-genrank-key') || undefined;
+  const session = await readSessionKeys();
+  const callerKey = req.headers.get('x-genrank-key')?.trim() || session.genRankKey;
   const apiKey = resolveGenRankKey(callerKey);
   let mode: 'snapshot' | 'live' = 'snapshot';
   let warning: string | undefined;
