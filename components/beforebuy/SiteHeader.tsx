@@ -134,27 +134,20 @@ export function SiteHeader() {
             aria-label="주요 메뉴"
             className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-medium text-[#44403C] sm:text-[13px]"
           >
-            <Link href="/" className="transition-colors hover:text-[#C84B2A]">
-              전체 품목
-            </Link>
-            <Link
-              href="/category/products-baby-strollers"
-              className="transition-colors hover:text-[#C84B2A]"
+            <button
+              type="button"
+              onClick={() => setKeyModalOpen(true)}
+              className="inline-flex items-center gap-1.5 border border-[#C4B9A7] bg-[#FBF8F3] px-3 py-1.5 text-xs font-semibold text-[#1A1917] transition-colors hover:border-[#1A1917]"
             >
-              유모차
-            </Link>
-            <Link
-              href="/category/products-home-vacuums"
-              className="transition-colors hover:text-[#C84B2A]"
-            >
-              로봇청소기
-            </Link>
-            <Link
-              href="/category/products-beauty-suncare"
-              className="transition-colors hover:text-[#C84B2A]"
-            >
-              선크림
-            </Link>
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  genRankConnected || geminiConnected ? 'bg-[#1F5E3B]' : 'bg-[#A8A095]'
+                }`}
+              />
+              <span>
+                {genRankConnected || geminiConnected ? '키 연결됨' : '실시간 키 연결'}
+              </span>
+            </button>
             <a
               href="https://www.genrank.com/ko-kr"
               target="_blank"
