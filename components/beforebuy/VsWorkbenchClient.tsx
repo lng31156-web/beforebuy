@@ -1,11 +1,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Check, Copy, ExternalLink } from 'lucide-react';
-import {
-  buildPriceCheckLinks,
-  type RankTrendSeries,
-} from '@/lib/beforebuy-types';
+import { Check, Copy } from 'lucide-react';
+import { type RankTrendSeries } from '@/lib/beforebuy-types';
 
 interface VsWorkbenchClientProps {
   categoryKey: string;
@@ -77,8 +74,6 @@ export function VsWorkbenchClient({
     }
   };
 
-  const linksA = buildPriceCheckLinks(brandA.name, brandA.enName);
-  const linksB = buildPriceCheckLinks(brandB.name, brandB.enName);
   const checkedCount = CHECKLIST_ITEMS.filter((it) => checked[it.id]).length;
 
   return (
@@ -113,37 +108,6 @@ export function VsWorkbenchClient({
           nameA={brandA.name}
           nameB={brandB.name}
         />
-      </section>
-
-      {/* Price Check Links */}
-      <section className="grid gap-6 md:grid-cols-2">
-        {[
-          { label: brandA.name, links: linksA },
-          { label: brandB.name, links: linksB },
-        ].map((item) => (
-          <div key={item.label} className="border border-[#DDD5C7] bg-[#FBF8F3] p-5 sm:p-6">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#716B62]">
-              실가격 확인하기
-            </p>
-            <h3 className="mt-1 font-editorial text-lg font-bold text-[#1A1917]">
-              {item.label}
-            </h3>
-            <div className="mt-3.5 flex flex-wrap gap-2">
-              {item.links.map((lk) => (
-                <a
-                  key={lk.label}
-                  href={lk.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 border border-[#C4B9A7] bg-white px-3 py-1.5 text-xs font-medium text-[#1A1917] transition-colors hover:border-[#1A1917]"
-                >
-                  <span>{lk.label}</span>
-                  <ExternalLink className="h-3 w-3 text-[#716B62]" aria-hidden="true" />
-                </a>
-              ))}
-            </div>
-          </div>
-        ))}
       </section>
 
       {/* Midnight-accented Decision Receipt Card */}

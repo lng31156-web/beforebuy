@@ -94,6 +94,8 @@ export interface SideMetrics {
     aiConsensus: string;
     stability: string;
   };
+  website?: string | null;
+  enName?: string | null;
 }
 
 export interface WeightedComparisonResult {
@@ -390,6 +392,8 @@ function buildSideMetrics(
       aiConsensus: consensus.note,
       stability: stability.note,
     },
+    website: detail?.website ?? null,
+    enName: enHit?.name ?? null,
   };
 }
 

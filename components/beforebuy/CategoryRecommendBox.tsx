@@ -11,6 +11,7 @@ import type {
 } from '@/lib/beforebuy-decision';
 import { encodeSlugSegment } from '@/lib/beforebuy-types';
 import { useCompare } from './CompareContext';
+import { RecommendedPricePanel } from './RecommendedPricePanel';
 
 interface CategoryRecommendBoxProps {
   categoryKey: string;
@@ -388,6 +389,24 @@ export function CategoryRecommendBox({
               )}
             </div>
           </div>
+
+          <RecommendedPricePanel
+            primary={{
+              name: result.primaryPick.name,
+              website: result.primaryPick.website,
+              enName: result.primaryPick.enName,
+            }}
+            secondary={
+              result.runnerUp.slug !== result.primaryPick.slug
+                ? {
+                    name: result.runnerUp.name,
+                    website: result.runnerUp.website,
+                    enName: result.runnerUp.enName,
+                  }
+                : null
+            }
+            categoryName={categoryNameKo}
+          />
 
           {result.followUpSuggestions.length > 0 && (
             <div className="space-y-2">

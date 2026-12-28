@@ -9,6 +9,7 @@ import type {
   VerdictResult,
   WeightedComparisonResult,
 } from '@/lib/beforebuy-decision';
+import { RecommendedPricePanel } from './RecommendedPricePanel';
 
 interface VsDecisionPanelProps {
   initialComparison: WeightedComparisonResult;
@@ -450,6 +451,32 @@ export function VsDecisionPanel({
             <p className="mt-1">{verdict.watchOut}</p>
           </div>
         </div>
+
+        {(() => {
+          const isPickB = verdict.winnerSide === 'B';
+          const recPrimary = isPickB ? sideB : sideA;
+          const recSecondary = isPickB ? sideA : sideB;
+          return (
+            <RecommendedPricePanel
+              primary={{
+                name: recPrimary.name,
+                website: recPrimary.website,
+                enName: recPrimary.enName,
+              }}
+              secondary={{
+                name: recSecondary.name,
+                website: recSecondary.website,
+                enName: recSecondary.enName,
+              }}
+              categoryName={comparison.categoryNameKo}
+              label={
+                verdict.winnerSide === 'tie'
+                  ? '두 후보 최저가 확인'
+                  : '추천 제품 최저가 확인'
+              }
+            />
+          );
+        })()}
       </div>
 
       {/* Mandatory GenRank Terms Disclaimer */}

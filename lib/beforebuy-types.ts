@@ -273,7 +273,7 @@ export function buildPriceCheckLinks(productName: string, enFallback?: string) {
     {
       label: '네이버 쇼핑',
       region: 'KR',
-      url: `https://search.shopping.naver.com/search/all?query=${koQ}`,
+      url: `https://search.shopping.naver.com/search/all?query=${koQ}&sort=price_asc`,
     },
     {
       label: '다나와 최저가',
@@ -283,7 +283,7 @@ export function buildPriceCheckLinks(productName: string, enFallback?: string) {
     {
       label: '쿠팡',
       region: 'KR',
-      url: `https://www.coupang.com/np/search?q=${koQ}`,
+      url: `https://www.coupang.com/np/search?q=${koQ}&sorter=salePriceAsc`,
     },
     {
       label: 'Amazon US',
