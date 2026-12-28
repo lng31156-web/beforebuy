@@ -4,6 +4,7 @@ import { loadBeforeBuySnapshot } from '@/lib/beforebuy-api';
 import { getSiteBaseUrl } from '@/lib/beforebuy-types';
 import { CompareProvider } from '@/components/beforebuy/CompareContext';
 import { SiteHeader } from '@/components/beforebuy/SiteHeader';
+import { SiteFooterActions } from '@/components/beforebuy/SiteFooterActions';
 import { CompareTray, type RankLookupEntry } from '@/components/beforebuy/CompareTray';
 
 const siteUrl = getSiteBaseUrl();
@@ -11,19 +12,19 @@ const siteUrl = getSiteBaseUrl();
 export const metadata: Metadata = {
   metadataBase: new URL(siteUrl),
   title: {
-    default: '결제 전야 (BeforeBuy) — 내일 결제할 물건, 한·미·일 AI 추천 대조',
+    default: '결제 전야 (BeforeBuy) — 두 후보 중 뭐 살지, 내 기준으로 판정',
     template: '%s | 결제 전야',
   },
   description:
-    '큰 결제를 앞둔 전날 밤, 한국 AI가 추천한 1위 제품이 북미·일본 AI에서도 통하는지 출처 비중까지 대조하고 두 후보를 나란히 견주는 소비자 매거진. 출처: GenRank.com',
+    '큰 결제를 앞둔 전날 밤, 한·미·일 AI 추천과 출처 비중에 내 기준 가중치를 더해 최종 판정을 받아 보는 소비자 매거진. 출처: GenRank.com',
   openGraph: {
     type: 'website',
     locale: 'ko_KR',
     url: siteUrl,
     siteName: '결제 전야 (BeforeBuy)',
-    title: '결제 전야 (BeforeBuy) — 한·미·일 AI 추천 교차 검증',
+    title: '결제 전야 (BeforeBuy) — 두 후보 중 뭐 살지, 내 기준으로 판정',
     description:
-      '한국 AI 추천 1위가 해외에서도 같은지, 쇼핑몰과 포털 글에 쏠렸는지 근거 링크와 함께 대조합니다.',
+      '한국 AI 추천 1위가 해외에서도 같은지, 출처 편향까지 가중치로 계산해 결론을 냅니다.',
   },
   alternates: {
     canonical: siteUrl,
@@ -37,9 +38,6 @@ export default function RootLayout({
 }>) {
   const snap = loadBeforeBuySnapshot();
   const koWeek = snap?.koLatestCompletedWeek || '';
-  const enWeek = snap?.enLatestCompletedWeek || '';
-  const jaWeek = snap?.jaLatestCompletedWeek || '';
-  const methodologyVersion = snap?.methodologyVersion || '';
 
   const rankLookup: RankLookupEntry[] = [];
   if (snap) {
@@ -67,12 +65,7 @@ export default function RootLayout({
       </head>
       <body className="flex min-h-screen flex-col bg-[#F5EFE6] text-[#1A1917]">
         <CompareProvider>
-          <SiteHeader
-            koWeek={koWeek}
-            enWeek={enWeek}
-            jaWeek={jaWeek}
-            methodologyVersion={methodologyVersion}
-          />
+          <SiteHeader />
           <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-7 pb-28 sm:px-6 sm:py-10 sm:pb-28">
             {children}
           </main>
@@ -97,21 +90,10 @@ export default function RootLayout({
                   >
                     GenRank.com
                   </a>{' '}
-                  공개 자료를 바탕으로 정리합니다. AI 순위는 구매를 보증하지 않으므로 결제 전 실사용 후기와 AS 조건을 함께 살펴보세요.
+                  공개 자료를 바탕으로 정리합니다. 가중치 판정은 원본 순위를 바꾸지 않는 참고 자료이므로 결제 전 실사용 후기와 AS 조건을 함께 살펴보세요.
                 </p>
               </div>
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 tabular-nums text-[#C8C0B4]">
-                <span>출처: GenRank.com</span>
-                <a
-                  href="https://www.genrank.com/ko-kr/methodology"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="underline decoration-[#3E3A33] underline-offset-4 hover:text-[#F5EFE6]"
-                >
-                  측정 방법론
-                </a>
-                {koWeek && <span>한국 주간 기준 {koWeek}</span>}
-              </div>
+              <SiteFooterActions koWeek={koWeek} />
             </div>
           </footer>
           <CompareTray rankLookup={rankLookup} />

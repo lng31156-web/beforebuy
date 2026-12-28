@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, ArrowRight, ArrowUpRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUpRight, ChevronDown } from 'lucide-react';
 import { getCategoryFactCheck } from '@/lib/beforebuy-api';
 import {
   encodeSlugSegment,
@@ -57,7 +57,7 @@ export default async function CategoryDetailPage({
   );
 
   return (
-    <div className="space-y-11">
+    <div className="space-y-10">
       {/* Midnight Editorial Header */}
       <section className="space-y-5 border border-[#2C2A26] bg-[#161513] p-6 text-[#F5EFE6] sm:p-9">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#A8A095]">
@@ -94,7 +94,7 @@ export default async function CategoryDetailPage({
                 className="inline-flex items-center gap-1.5 bg-[#C84B2A] px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#AE3E20]"
               >
                 <span>
-                  1위 {topA.name} vs 2위 {topB.name} 견주기
+                  1위 {topA.name} vs 2위 {topB.name} 바로 판정받기
                 </span>
                 <ArrowRight className="h-3.5 w-3.5" />
               </Link>
@@ -106,7 +106,7 @@ export default async function CategoryDetailPage({
         </div>
       </section>
 
-      {/* 3-Country Top 10 Side-by-Side */}
+      {/* 3-Country Top 10: Desktop table & Mobile vertical cards */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#1A1917] pb-3">
           <h2 className="font-editorial text-2xl font-bold text-[#1A1917]">
@@ -117,7 +117,8 @@ export default async function CategoryDetailPage({
           </span>
         </div>
 
-        <div className="overflow-x-auto border border-[#DDD5C7] bg-[#FBF8F3]">
+        {/* Desktop Table */}
+        <div className="hidden overflow-x-auto border border-[#DDD5C7] bg-[#FBF8F3] md:block">
           <table className="w-full min-w-[740px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-[#DDD5C7] bg-[#EBE4D7] text-xs font-semibold text-[#44403C]">
@@ -194,9 +195,59 @@ export default async function CategoryDetailPage({
             </tbody>
           </table>
         </div>
+
+        {/* Mobile Vertical Cards (zero horizontal scroll) */}
+        <div className="divide-y divide-[#DDD5C7] border border-[#DDD5C7] bg-[#FBF8F3] md:hidden">
+          {Array.from({ length: 10 }).map((_, idx) => {
+            const ko = cat.rankingsKo[idx];
+            const en = cat.rankingsEn[idx];
+            const ja = cat.rankingsJa[idx];
+            if (!ko && !en && !ja) return null;
+            const cMatch = ko
+              ? cat.crossCountry.consensusBrands.find((b) => b.ko?.slug === ko.slug)
+              : null;
+            const meta = verdictMeta(cMatch?.verdict ?? 'korea-only');
+            return (
+              <div key={idx} className="space-y-2 p-4 text-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="mr-2 tabular-nums font-bold text-[#716B62]">
+                      {idx + 1}위
+                    </span>
+                    {ko ? (
+                      <Link
+                        href={`/brand/${encodeSlugSegment(ko.slug)}`}
+                        className="text-sm font-bold text-[#1A1917]"
+                      >
+                        {ko.name}
+                      </Link>
+                    ) : (
+                      <span className="text-[#A8A095]">—</span>
+                    )}
+                  </div>
+                  {ko && (
+                    <span className={`shrink-0 border px-1.5 py-0.5 text-[10px] font-medium ${meta.toneClass}`}>
+                      {meta.short}
+                    </span>
+                  )}
+                </div>
+                <dl className="grid grid-cols-2 gap-2 border-t border-dashed border-[#E5DEC9] pt-2 text-[11px]">
+                  <div className="min-w-0">
+                    <dt className="text-[#716B62]">북미 {idx + 1}위</dt>
+                    <dd className="mt-0.5 truncate text-[#44403C]">{en?.name || '—'}</dd>
+                  </div>
+                  <div className="min-w-0">
+                    <dt className="text-[#716B62]">일본 {idx + 1}위</dt>
+                    <dd className="mt-0.5 truncate text-[#44403C]">{ja?.name || '—'}</dd>
+                  </div>
+                </dl>
+              </div>
+            );
+          })}
+        </div>
       </section>
 
-      {/* Citation Bias Breakdown */}
+      {/* Citation Bias Breakdown + Top 5 Domains */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
@@ -243,9 +294,9 @@ export default async function CategoryDetailPage({
           </div>
         </div>
 
-        {cat.citationBias.domains.length > 0 ? (
+        {cat.citationBias.domains.length > 0 && (
           <div className="divide-y divide-[#E5DEC9] border border-[#DDD5C7] bg-[#FBF8F3]">
-            {cat.citationBias.domains.slice(0, 8).map((d) => (
+            {cat.citationBias.domains.slice(0, 5).map((d) => (
               <div
                 key={d.domain}
                 className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5"
@@ -279,120 +330,104 @@ export default async function CategoryDetailPage({
               </div>
             ))}
           </div>
-        ) : (
-          <p className="border border-[#DDD5C7] bg-[#FBF8F3] p-4 text-xs text-[#716B62]">
-            이번 측정 주에 집계된 인용 출처가 아직 없습니다.
-          </p>
         )}
       </section>
 
-      {/* AI Services Matrix */}
-      <section className="space-y-4">
-        <div className="border-b border-[#1A1917] pb-3">
-          <h2 className="font-editorial text-2xl font-bold text-[#1A1917]">
-            국내 AI 서비스별 언급 비율
-          </h2>
-          <p className="mt-1 text-xs text-[#716B62]">
-            최근 4주간 각 AI 답변에 이름이 올라간 비율(%)입니다. · {cat.weekStartKo} 기준
-          </p>
-        </div>
-
-        <div className="overflow-x-auto border border-[#DDD5C7] bg-[#FBF8F3]">
-          <table className="w-full min-w-[700px] border-collapse text-left text-xs sm:text-sm">
-            <thead>
-              <tr className="border-b border-[#DDD5C7] bg-[#EBE4D7] text-xs font-semibold text-[#44403C]">
-                <th className="px-4 py-3">브랜드</th>
-                <th className="px-3 py-3 text-right">종합</th>
-                {cat.surfaces.map((sf) => (
-                  <th key={sf.modelId} className="whitespace-nowrap px-3 py-3 text-right">
-                    {sf.displayName}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#E5DEC9]">
-              {cat.matrixRows.slice(0, 10).map((row) => (
-                <tr key={row.id} className="hover:bg-[#F5EFE6]">
-                  <td className="px-4 py-3 font-medium text-[#1A1917]">
-                    <Link
-                      href={`/brand/${encodeSlugSegment(row.slug)}`}
-                      className="hover:underline underline-offset-4"
-                    >
-                      {row.rank ? `${row.rank}. ` : ''}
-                      {row.name}
-                    </Link>
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums font-semibold text-[#1A1917]">
-                    {row.totalRatePct}%
-                  </td>
-                  {row.cells.map((c) => (
-                    <td
-                      key={c.modelId}
-                      className={`px-3 py-3 text-right tabular-nums ${
-                        c.ratePct >= 40
-                          ? 'font-semibold text-[#1A1917]'
-                          : c.ratePct === 0
-                            ? 'text-[#B4ACA0]'
-                            : 'text-[#716B62]'
-                      }`}
-                    >
-                      {c.trials > 0 ? `${c.ratePct}%` : '—'}
-                    </td>
+      {/* Collapsible Detail Sections */}
+      <div className="space-y-3">
+        <details className="group border border-[#DDD5C7] bg-[#FBF8F3]">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-sm font-bold text-[#1A1917] hover:bg-[#F5EFE6]">
+            <span>AI 서비스별 상세 언급률 표 보기</span>
+            <ChevronDown className="h-4 w-4 shrink-0 text-[#716B62] transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="overflow-x-auto border-t border-dashed border-[#C4B9A7] bg-white">
+            <table className="w-full min-w-[680px] border-collapse text-left text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-[#DDD5C7] bg-[#EBE4D7] text-xs font-semibold text-[#44403C]">
+                  <th className="px-4 py-3">브랜드</th>
+                  <th className="px-3 py-3 text-right">종합</th>
+                  {cat.surfaces.map((sf) => (
+                    <th key={sf.modelId} className="whitespace-nowrap px-3 py-3 text-right">
+                      {sf.displayName}
+                    </th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* Consumer Questions */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#1A1917] pb-3">
-          <div>
-            <h2 className="font-editorial text-2xl font-bold text-[#1A1917]">
-              사람들이 실제로 물었던 질문
-            </h2>
-            <p className="mt-1 text-xs text-[#716B62]">
-              질문을 누르면 AI별 실제 답변 발췌와 인용 주소를 살펴볼 수 있습니다.
-            </p>
+              </thead>
+              <tbody className="divide-y divide-[#E5DEC9]">
+                {cat.matrixRows.slice(0, 10).map((row) => (
+                  <tr key={row.id} className="hover:bg-[#F5EFE6]">
+                    <td className="px-4 py-3 font-medium text-[#1A1917]">
+                      <Link
+                        href={`/brand/${encodeSlugSegment(row.slug)}`}
+                        className="hover:underline underline-offset-4"
+                      >
+                        {row.rank ? `${row.rank}. ` : ''}
+                        {row.name}
+                      </Link>
+                    </td>
+                    <td className="px-3 py-3 text-right tabular-nums font-semibold text-[#1A1917]">
+                      {row.totalRatePct}%
+                    </td>
+                    {row.cells.map((c) => (
+                      <td
+                        key={c.modelId}
+                        className={`px-3 py-3 text-right tabular-nums ${
+                          c.ratePct >= 40
+                            ? 'font-semibold text-[#1A1917]'
+                            : c.ratePct === 0
+                              ? 'text-[#B4ACA0]'
+                              : 'text-[#716B62]'
+                        }`}
+                      >
+                        {c.trials > 0 ? `${c.ratePct}%` : '—'}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-          <GenRankLink kind="category" slug={cat.key} lang="ko" label="GenRank에서 더 보기" compact />
-        </div>
+        </details>
 
-        <ul className="divide-y divide-[#E5DEC9] border border-[#DDD5C7] bg-[#FBF8F3]">
-          {cat.questions.map((q) => (
-            <li
-              key={q.slug}
-              className="flex flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5"
-            >
-              <div className="min-w-0">
-                <Link
-                  href={`/question/${encodeSlugSegment(q.slug)}`}
-                  className="text-sm font-semibold text-[#1A1917] hover:text-[#C84B2A] hover:underline underline-offset-4"
-                >
-                  {q.text}
-                </Link>
-                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-[#716B62]">
-                  {q.naverMobile !== null && <span>네이버 모바일 {q.naverMobile.toLocaleString()}</span>}
-                  {q.naverPc !== null && <span>네이버 PC {q.naverPc.toLocaleString()}</span>}
-                  {q.google !== null && <span>구글 {q.google.toLocaleString()}</span>}
-                  <span>{q.weeksMeasured}주 기록</span>
+        <details className="group border border-[#DDD5C7] bg-[#FBF8F3]">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 text-sm font-bold text-[#1A1917] hover:bg-[#F5EFE6]">
+            <span>실제 측정 질문 {cat.questions.length}건 보기</span>
+            <ChevronDown className="h-4 w-4 shrink-0 text-[#716B62] transition-transform group-open:rotate-180" />
+          </summary>
+          <ul className="divide-y divide-[#E5DEC9] border-t border-dashed border-[#C4B9A7] bg-white">
+            {cat.questions.map((q) => (
+              <li
+                key={q.slug}
+                className="flex flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-5"
+              >
+                <div className="min-w-0">
+                  <Link
+                    href={`/question/${encodeSlugSegment(q.slug)}`}
+                    className="text-sm font-semibold text-[#1A1917] hover:text-[#C84B2A] hover:underline underline-offset-4"
+                  >
+                    {q.text}
+                  </Link>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] tabular-nums text-[#716B62]">
+                    {q.naverMobile !== null && <span>네이버 모바일 {q.naverMobile.toLocaleString()}</span>}
+                    {q.naverPc !== null && <span>네이버 PC {q.naverPc.toLocaleString()}</span>}
+                    {q.google !== null && <span>구글 {q.google.toLocaleString()}</span>}
+                    <span>{q.weeksMeasured}주 기록</span>
+                  </div>
                 </div>
-              </div>
-              <div className="flex shrink-0 items-center gap-3 text-xs">
-                <Link
-                  href={`/question/${encodeSlugSegment(q.slug)}`}
-                  className="border-b border-[#C4B9A7] pb-px font-semibold text-[#1A1917] hover:border-[#C84B2A] hover:text-[#C84B2A]"
-                >
-                  답변 보기
-                </Link>
-                <GenRankLink kind="question" slug={q.slug} lang="ko" label="원문" compact />
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+                <div className="flex shrink-0 items-center gap-3 text-xs">
+                  <Link
+                    href={`/question/${encodeSlugSegment(q.slug)}`}
+                    className="border-b border-[#C4B9A7] pb-px font-semibold text-[#1A1917] hover:border-[#C84B2A] hover:text-[#C84B2A]"
+                  >
+                    답변 보기
+                  </Link>
+                  <GenRankLink kind="question" slug={q.slug} lang="ko" label="원문" compact />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </div>
     </div>
   );
 }

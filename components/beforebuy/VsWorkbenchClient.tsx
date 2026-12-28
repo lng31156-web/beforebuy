@@ -18,10 +18,9 @@ interface VsWorkbenchClientProps {
 }
 
 const CHECKLIST_ITEMS = [
-  { id: 'overseas-reviews', label: '해외 추천 모델과 장단점을 함께 살펴봤다' },
-  { id: 'citation-origin', label: '추천 근거가 쇼핑몰·블로그에만 치우치지 않았는지 확인했다' },
+  { id: 'overseas-reviews', label: '해외 추천 모델과 실제 장단점을 비교했다' },
   { id: 'warranty-as', label: '국내 정식 AS와 교환·반품 조건을 확인했다' },
-  { id: 'final-price', label: '실제 결제 금액과 배송 조건을 비교했다' },
+  { id: 'final-price', label: '실제 결제 금액과 배송 조건을 확인했다' },
 ];
 
 export function VsWorkbenchClient({

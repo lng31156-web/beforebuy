@@ -33,6 +33,8 @@ interface CompareContextValue {
   items: SavedCompareItem[];
   genRankApiKey: string;
   setGenRankApiKey: (key: string) => void;
+  geminiApiKey: string;
+  setGeminiApiKey: (key: string) => void;
   toggleItem: (item: Omit<SavedCompareItem, 'savedAt'>) => void;
   removeItem: (categoryKey: string, slug: string) => void;
   clearAll: () => void;
@@ -45,6 +47,7 @@ interface CompareContextValue {
 
 const STORAGE_KEY = 'beforebuy:compare-tray:v1';
 const API_KEY_STORAGE = 'beforebuy:genrank-api-key:v1';
+const GEMINI_KEY_STORAGE = 'beforebuy:gemini-api-key:v1';
 const MAX_COMPARE_ITEMS = 3;
 
 const CompareContext = createContext<CompareContextValue | null>(null);
@@ -52,6 +55,7 @@ const CompareContext = createContext<CompareContextValue | null>(null);
 export function CompareProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<SavedCompareItem[]>([]);
   const [genRankApiKey, setGenRankApiKeyState] = useState('');
+  const [geminiApiKey, setGeminiApiKeyState] = useState('');
   const [hydrated, setHydrated] = useState(false);
   const [lastLimitNotice, setLastLimitNotice] = useState<string | null>(null);
   const [keyModalOpen, setKeyModalOpen] = useState(false);
@@ -66,9 +70,9 @@ export function CompareProvider({ children }: { children: ReactNode }) {
         }
       }
       const savedKey = window.localStorage.getItem(API_KEY_STORAGE);
-      if (savedKey) {
-        setGenRankApiKeyState(savedKey);
-      }
+      if (savedKey) setGenRankApiKeyState(savedKey);
+      const savedGemini = window.localStorage.getItem(GEMINI_KEY_STORAGE);
+      if (savedGemini) setGeminiApiKeyState(savedGemini);
     } catch {
       // ignore corrupted local storage
     } finally {
@@ -91,6 +95,17 @@ export function CompareProvider({ children }: { children: ReactNode }) {
     try {
       if (clean) window.localStorage.setItem(API_KEY_STORAGE, clean);
       else window.localStorage.removeItem(API_KEY_STORAGE);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const setGeminiApiKey = useCallback((key: string) => {
+    const clean = key.trim();
+    setGeminiApiKeyState(clean);
+    try {
+      if (clean) window.localStorage.setItem(GEMINI_KEY_STORAGE, clean);
+      else window.localStorage.removeItem(GEMINI_KEY_STORAGE);
     } catch {
       // ignore
     }
@@ -147,6 +162,8 @@ export function CompareProvider({ children }: { children: ReactNode }) {
       items,
       genRankApiKey,
       setGenRankApiKey,
+      geminiApiKey,
+      setGeminiApiKey,
       toggleItem,
       removeItem,
       clearAll,
@@ -160,6 +177,8 @@ export function CompareProvider({ children }: { children: ReactNode }) {
       items,
       genRankApiKey,
       setGenRankApiKey,
+      geminiApiKey,
+      setGeminiApiKey,
       toggleItem,
       removeItem,
       clearAll,

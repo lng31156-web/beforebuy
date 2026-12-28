@@ -198,93 +198,88 @@ export default async function BrandDetailPage({
         </div>
       </section>
 
-      <div className="grid gap-8 md:grid-cols-2">
-        <section className="space-y-3">
-          <h2 className="font-editorial text-xl font-bold text-[#1A1917]">자주 참고된 출처</h2>
-          {brand.sources.length === 0 ? (
-            <p className="border border-[#DDD5C7] bg-[#FBF8F3] p-4 text-xs text-[#716B62]">
-              개별 출처 기록이 없습니다.{' '}
-              <Link
-                href={`/category/${encodeURIComponent(category.key)}`}
-                className="font-semibold text-[#C84B2A] underline underline-offset-4"
-              >
-                {category.nameKo} 전체 출처 비중
-              </Link>
-              에서 확인해 보세요.
-            </p>
-          ) : (
-            <ul className="divide-y divide-[#E5DEC9] border border-[#DDD5C7] bg-[#FBF8F3]">
-              {brand.sources.map((s) => (
-                <li key={s.domain} className="flex items-center justify-between gap-2 px-4 py-3 text-xs">
-                  <span className="inline-flex min-w-0 items-center gap-2">
-                    <DomainFavicon domain={s.domain} size={16} />
-                    <span className="truncate font-semibold text-[#1A1917]">{s.domain}</span>
-                    <span className="shrink-0 text-[#716B62]">{s.typeLabelKo}</span>
-                  </span>
-                  <span className="shrink-0 tabular-nums text-[#44403C]">답변 {s.answers}건</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+      <section className="space-y-3">
+        <h2 className="font-editorial text-xl font-bold text-[#1A1917]">자주 참고된 출처</h2>
+        {brand.sources.length === 0 ? (
+          <p className="border border-[#DDD5C7] bg-[#FBF8F3] p-4 text-xs text-[#716B62]">
+            개별 출처 기록이 없습니다.{' '}
+            <Link
+              href={`/category/${encodeURIComponent(category.key)}`}
+              className="font-semibold text-[#C84B2A] underline underline-offset-4"
+            >
+              {category.nameKo} 전체 출처 비중
+            </Link>
+            에서 확인해 보세요.
+          </p>
+        ) : (
+          <ul className="divide-y divide-[#E5DEC9] border border-[#DDD5C7] bg-[#FBF8F3]">
+            {brand.sources.map((s) => (
+              <li key={s.domain} className="flex items-center justify-between gap-2 px-4 py-3 text-xs">
+                <span className="inline-flex min-w-0 items-center gap-2">
+                  <DomainFavicon domain={s.domain} size={16} />
+                  <span className="truncate font-semibold text-[#1A1917]">{s.domain}</span>
+                  <span className="shrink-0 text-[#716B62]">{s.typeLabelKo}</span>
+                </span>
+                <span className="shrink-0 tabular-nums text-[#44403C]">답변 {s.answers}건</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
-        <section className="space-y-3">
-          <h2 className="font-editorial text-xl font-bold text-[#1A1917]">
-            브랜드 공식 홈페이지의 AI 개방도
-          </h2>
-          {brand.site ? (
-            <div className="space-y-3 border border-[#DDD5C7] bg-[#FBF8F3] p-5 text-xs">
-              <div className="flex items-center justify-between gap-2">
-                <a
-                  href={`https://${brand.site.host}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-[#1A1917] hover:underline"
-                >
-                  <span>{brand.site.host}</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-                <span className="tabular-nums text-[#716B62]">
-                  공식 몰 직접 인용 {brand.site.citedAnswers}건
-                </span>
-              </div>
-              <div className="flex flex-wrap gap-2 text-[11px]">
-                <span className="border border-[#DDD5C7] bg-white px-2.5 py-1">
-                  검색 허용 정책: {brand.site.robotsFound === null ? '미확인' : brand.site.robotsFound ? '공개됨' : '없음'}
-                </span>
-                <span className="border border-[#DDD5C7] bg-white px-2.5 py-1">
-                  사이트 지도: {brand.site.hasSitemap === null ? '미확인' : brand.site.hasSitemap ? '있음' : '없음'}
-                </span>
-                <span className="border border-[#DDD5C7] bg-white px-2.5 py-1">
-                  AI 안내 파일: {brand.site.hasLlmsTxt === null ? '미확인' : brand.site.hasLlmsTxt ? '있음' : '없음'}
-                </span>
-              </div>
-              {crawlerEntries.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {crawlerEntries.slice(0, 8).map(([bot, status]) => (
-                    <span
-                      key={bot}
-                      className={`border px-2 py-0.5 text-[11px] ${
-                        status === 'open'
-                          ? 'border-[#1F5E3B]/30 bg-[#EEF6F1] text-[#1F5E3B]'
-                          : status === 'closed'
-                            ? 'border-[#C84B2A]/30 bg-[#FBF0EC] text-[#9C371D]'
-                            : 'border-[#DDD5C7] bg-white text-[#716B62]'
-                      }`}
-                    >
-                      {bot}: {status === 'open' ? '허용' : status === 'closed' ? '차단' : status}
-                    </span>
-                  ))}
-                </div>
-              )}
+      {brand.site && (
+        <details className="group border border-[#DDD5C7] bg-[#FBF8F3]">
+          <summary className="flex cursor-pointer items-center justify-between gap-3 px-5 py-4 text-sm font-bold text-[#1A1917] hover:bg-[#F5EFE6]">
+            <span>브랜드 공식 홈페이지의 AI 개방도 보기</span>
+            <span className="text-xs font-normal text-[#716B62]">{brand.site.host}</span>
+          </summary>
+          <div className="space-y-3 border-t border-dashed border-[#C4B9A7] p-5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <a
+                href={`https://${brand.site.host}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-semibold text-[#1A1917] hover:underline"
+              >
+                <span>{brand.site.host}</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
+              <span className="tabular-nums text-[#716B62]">
+                공식 몰 직접 인용 {brand.site.citedAnswers}건
+              </span>
             </div>
-          ) : (
-            <p className="border border-[#DDD5C7] bg-[#FBF8F3] p-4 text-xs text-[#716B62]">
-              등록된 공식 홈페이지 정보가 아직 없습니다.
-            </p>
-          )}
-        </section>
-      </div>
+            <div className="flex flex-wrap gap-2 text-[11px]">
+              <span className="border border-[#DDD5C7] bg-white px-2.5 py-1">
+                검색 허용 정책: {brand.site.robotsFound === null ? '미확인' : brand.site.robotsFound ? '공개됨' : '없음'}
+              </span>
+              <span className="border border-[#DDD5C7] bg-white px-2.5 py-1">
+                사이트 지도: {brand.site.hasSitemap === null ? '미확인' : brand.site.hasSitemap ? '있음' : '없음'}
+              </span>
+              <span className="border border-[#DDD5C7] bg-white px-2.5 py-1">
+                AI 안내 파일: {brand.site.hasLlmsTxt === null ? '미확인' : brand.site.hasLlmsTxt ? '있음' : '없음'}
+              </span>
+            </div>
+            {crawlerEntries.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {crawlerEntries.slice(0, 8).map(([bot, status]) => (
+                  <span
+                    key={bot}
+                    className={`border px-2 py-0.5 text-[11px] ${
+                      status === 'open'
+                        ? 'border-[#1F5E3B]/30 bg-[#EEF6F1] text-[#1F5E3B]'
+                        : status === 'closed'
+                          ? 'border-[#C84B2A]/30 bg-[#FBF0EC] text-[#9C371D]'
+                          : 'border-[#DDD5C7] bg-white text-[#716B62]'
+                    }`}
+                  >
+                    {bot}: {status === 'open' ? '허용' : status === 'closed' ? '차단' : status}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        </details>
+      )}
 
       {brand.topQuestions.length > 0 && (
         <section className="space-y-3">
