@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { Loader2, SlidersHorizontal, Sparkles } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowRight, Loader2, SlidersHorizontal, Sparkles } from 'lucide-react';
 import type {
   DecisionPresetId,
   DecisionWeights,
@@ -336,6 +337,72 @@ export function VsDecisionPanel({
         </div>
       </div>
 
+      {/* Custom Request Form — Directly above the Final Verdict Card */}
+      <form
+        onSubmit={handleNeedSubmit}
+        className="space-y-2.5 border border-[#C4B9A7] bg-[#F5EFE6] p-4 sm:p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="custom-need-input" className="block text-xs font-semibold text-[#1A1917]">
+            추가 요청사항으로 한 번 더 추천받기
+          </label>
+          <Link
+            href={`/category/${encodeURIComponent(comparison.categoryKey)}#recommend-box`}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#C84B2A] hover:underline underline-offset-4"
+          >
+            <span>이 품목 전체에서 다른 후보 추천받기</span>
+            <ArrowRight className="h-3 w-3" />
+          </Link>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            id="custom-need-input"
+            type="text"
+            value={userNeed}
+            onChange={(e) => setUserNeed(e.target.value)}
+            maxLength={160}
+            placeholder="예: 반려동물 털이 많고 AS가 중요해요"
+            className="min-w-0 flex-1 border border-[#C4B9A7] bg-white px-3.5 py-2.5 text-sm text-[#1A1917] placeholder:text-[#8E867B] focus:border-[#1A1917] focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            className="shrink-0 bg-[#C84B2A] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#AE3E20] disabled:opacity-60"
+          >
+            이 조건으로 다시 추천받기
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            '해외 검증이 더 중요한 편이에요',
+            '국내 AS와 안정성이 최우선이에요',
+            '블로그·광고 편향이 적은 쪽이 좋아요',
+          ].map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              disabled={loading}
+              onClick={() => {
+                setUserNeed(chip);
+                void fetchVerdict({
+                  presetId: activePreset,
+                  weights: draftWeights,
+                  need: chip,
+                });
+              }}
+              className="border border-[#C4B9A7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#44403C] transition-colors hover:border-[#1A1917] hover:text-[#1A1917] disabled:opacity-50"
+            >
+              {chip}
+            </button>
+          ))}
+        </div>
+        {errorMsg && (
+          <p role="alert" className="text-xs text-[#9C371D]">
+            {errorMsg}
+          </p>
+        )}
+      </form>
+
       {/* Final Verdict Card */}
       <div
         className={`relative border-l-4 border-[#C84B2A] bg-[#F5EFE6] p-5 sm:p-6 ${
@@ -345,7 +412,7 @@ export function VsDecisionPanel({
         {loading && (
           <div className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#C84B2A]">
             <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            <span>바뀐 기준으로 다시 판정하는 중…</span>
+            <span>바뀐 요청사항으로 다시 추천하는 중…</span>
           </div>
         )}
 
@@ -384,36 +451,6 @@ export function VsDecisionPanel({
           </div>
         </div>
       </div>
-
-      {/* One-line Custom Condition Form */}
-      <form onSubmit={handleNeedSubmit} className="space-y-2">
-        <label htmlFor="custom-need-input" className="block text-xs font-semibold text-[#1A1917]">
-          내 상황 한 줄 더해 다시 판정받기 (선택)
-        </label>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <input
-            id="custom-need-input"
-            type="text"
-            value={userNeed}
-            onChange={(e) => setUserNeed(e.target.value)}
-            maxLength={160}
-            placeholder="예: 반려동물 털이 많고 AS가 중요해요"
-            className="min-w-0 flex-1 border border-[#C4B9A7] bg-white px-3.5 py-2.5 text-sm text-[#1A1917] placeholder:text-[#8E867B] focus:border-[#1A1917] focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={loading}
-            className="shrink-0 bg-[#C84B2A] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#AE3E20] disabled:opacity-60"
-          >
-            내 조건으로 다시 판정
-          </button>
-        </div>
-        {errorMsg && (
-          <p role="alert" className="text-xs text-[#9C371D]">
-            {errorMsg}
-          </p>
-        )}
-      </form>
 
       {/* Mandatory GenRank Terms Disclaimer */}
       <p className="border-t border-[#E5DEC9] pt-3 text-[11px] leading-relaxed text-[#716B62]">

@@ -599,14 +599,20 @@ export async function generateGeminiVerdict(args: {
   const presetLabel =
     DECISION_PRESETS.find((p) => p.id === comparison.presetId)?.label ?? '직접 조정';
 
+  const hasNeed = Boolean(userNeed?.trim());
+  const rule3 = hasNeed
+    ? `3. 사용자의 요청사항(userNeed)과 실측 지표를 함께 판단해 recommendedSide("A" | "B" | "tie")를 정하세요. 가중치 총점(${winnerSide})과 다른 제품을 권할 때는 "가중치 점수는 OO가 높지만, 요청하신 조건에는 △△가 더 맞습니다"처럼 솔직히 설명하세요.`
+    : `3. 결론(recommendedSide)은 제공된 가중치 점수 판정(${winnerSide})과 일치시키세요. 동률(tie)이면 두 제품 모두 존중하되 갈리는 지점을 짚으세요.`;
+
   const systemPrompt = `당신은 소비자가 결제 전날 밤에 읽는 차분하고 솔직한 매거진 에디터 '결제 전야'입니다.
 반드시 아래 규칙을 지켜 JSON으로만 답하세요.
 1. 과장·AI 미사여구("혁신적인", "인사이트", "한눈에", "스마트한", "완벽한", "강력 추천") 금지. 담백하고 신뢰감 있는 한국어 사용.
 2. 입력에 없는 스펙·가격·성능·AS 기간을 절대 지어내지 마세요. 제공된 실측 수치와 일반적 소비자 확인 포인트만 사용하세요.
-3. 결론(winnerSide)은 제공된 가중치 점수 판정(${winnerSide})과 일치시키세요. 동률(tie)이면 두 제품 모두 존중하되 갈리는 지점을 짚으세요.
+${rule3}
 4. GenRank 원본 순위와 별개의 '결제 전야 참고 판정'임을 자연스럽게 반영하세요.
 5. 출력 JSON 스키마:
 {
+  "recommendedSide": "A" | "B" | "tie",
   "headline": "한 줄 핵심 결론 (25~45자)",
   "summary": "왜 이런 판정이 나왔는지 2~3문장",
   "reasons": ["실측 수치가 포함된 근거 문장 1", "근거 문장 2", "근거 문장 3"],
@@ -698,6 +704,7 @@ export async function generateGeminiVerdict(args: {
       if (!text) continue;
 
       const parsed = JSON.parse(text) as {
+        recommendedSide?: string;
         headline?: string;
         summary?: string;
         reasons?: string[];
@@ -709,17 +716,292 @@ export async function generateGeminiVerdict(args: {
         continue;
       }
 
-      const winner = winnerSide === 'B' ? sideB : sideA;
+      const finalSide: 'A' | 'B' | 'tie' =
+        hasNeed && (parsed.recommendedSide === 'A' || parsed.recommendedSide === 'B' || parsed.recommendedSide === 'tie')
+          ? parsed.recommendedSide
+          : winnerSide;
+
+      const winner = finalSide === 'B' ? sideB : sideA;
       return {
-        winnerSide,
-        winnerName: winnerSide === 'tie' ? `${sideA.name} · ${sideB.name} 동률` : winner.name,
-        winnerSlug: winnerSide === 'tie' ? null : winner.slug,
+        winnerSide: finalSide,
+        winnerName: finalSide === 'tie' ? `${sideA.name} · ${sideB.name} 동률` : winner.name,
+        winnerSlug: finalSide === 'tie' ? null : winner.slug,
         headline: parsed.headline.trim(),
         summary: parsed.summary.trim(),
         reasons: parsed.reasons.map((r) => String(r).trim()).filter(Boolean).slice(0, 3),
         whenToPickOther: (parsed.whenToPickOther || '').trim(),
         watchOut: (parsed.watchOut || '').trim(),
         engine: engineLabel,
+        modelName: model,
+        generatedAt: new Date().toISOString(),
+        disclaimer: VERDICT_DISCLAIMER,
+      };
+    } catch {
+      continue;
+    }
+  }
+
+  return null;
+}
+
+export interface CategoryRecommendHistoryItem {
+  request: string;
+  pickedSlug: string;
+  pickedName: string;
+}
+
+export interface CategoryRecommendationResult {
+  categoryKey: string;
+  categoryLabel: string;
+  primaryPick: SideMetrics;
+  runnerUp: SideMetrics;
+  appliedPresetLabel: string;
+  headline: string;
+  summary: string;
+  reasons: string[];
+  runnerUpReason: string;
+  watchOut: string;
+  followUpSuggestions: string[];
+  engine: 'gemini-live' | 'weighted-rules';
+  modelName?: string;
+  generatedAt: string;
+  disclaimer: string;
+}
+
+export function scoreCategoryCandidates(
+  cat: CategoryFactCheck,
+  rawWeights?: Partial<DecisionWeights> | null
+): SideMetrics[] {
+  const weights = normalizeWeights(rawWeights);
+  return cat.rankingsKo.slice(0, 10).map((item) => buildSideMetrics(cat, item, weights));
+}
+
+function inferWeightsFromRequest(userRequest: string): {
+  weights: DecisionWeights;
+  label: string;
+} {
+  const q = userRequest.toLowerCase();
+  if (/(해외|미국|북미|일본|글로벌|직구|세계|외국)/.test(q)) {
+    return { weights: DECISION_PRESETS[1].weights, label: '해외 검증 최우선' };
+  }
+  if (/(광고|블로그|편향|신뢰|언론|공식|바이럴|협찬|순한|객관)/.test(q)) {
+    return { weights: DECISION_PRESETS[2].weights, label: '광고·편향 회피' };
+  }
+  if (/(국내|한국|as|에이에스|무난|인기|꾸준|대세|입문|실패\s*없)/.test(q)) {
+    return { weights: DECISION_PRESETS[3].weights, label: '국내 대세·꾸준함' };
+  }
+  return { weights: DECISION_PRESETS[0].weights, label: '균형 기준' };
+}
+
+export function buildDeterministicCategoryRecommendation(
+  cat: CategoryFactCheck,
+  userRequest: string,
+  historySlugs: string[] = []
+): CategoryRecommendationResult {
+  const { weights, label } = inferWeightsFromRequest(userRequest);
+  const scored = scoreCategoryCandidates(cat, weights).sort(
+    (a, b) => b.weightedScore - a.weightedScore
+  );
+
+  const wantsDifferent = /(다른|바꿔|제외|말고|대안|다음|또\s*추천)/.test(userRequest);
+  const excluded = new Set(wantsDifferent ? historySlugs : []);
+  const pool = scored.filter((s) => !excluded.has(s.slug));
+  const activePool = pool.length >= 2 ? pool : scored;
+
+  const primaryPick = activePool[0];
+  const runnerUp = activePool[1] ?? activePool[0];
+  const cleanReq = userRequest.trim();
+
+  const reasons: string[] = [
+    `‘${label}’ 기준으로 계산한 실측 가중치 점수는 ${primaryPick.name} ${primaryPick.weightedScore}점입니다 (한국 원본 ${primaryPick.rankKo}위).`,
+    `해외 검증: ${primaryPick.evidence.global} · 출처 신뢰: ${primaryPick.evidence.sourceTrust}`,
+    `AI 합의 및 흐름: ${primaryPick.evidence.aiConsensus} · ${primaryPick.evidence.stability}`,
+  ];
+
+  const watchOut =
+    cat.citationBias.commercialBiasPct >= 35
+      ? `이 품목은 한국 AI 참고 출처의 ${cat.citationBias.commercialBiasPct}%가 쇼핑몰·포털·커뮤니티 글입니다. 실사용 단점과 국내 AS 조건을 함께 확인하세요.`
+      : `가중치 추천은 참고용이며, 실제 결제 가격·옵션·재고는 결제 직전에 직접 확인하셔야 합니다.`;
+
+  const followUpSuggestions = [
+    '방금 추천한 것 말고 다른 대안으로 다시 추천해 줘',
+    '해외(북미·일본)에서도 검증된 모델로 다시 골라 줘',
+    '국내 AS와 꾸준한 인기가 최우선인 쪽으로 추천해 줘',
+  ];
+
+  return {
+    categoryKey: cat.key,
+    categoryLabel: cat.shortLabel,
+    primaryPick,
+    runnerUp,
+    appliedPresetLabel: label,
+    headline: `“${cleanReq.slice(0, 26)}${cleanReq.length > 26 ? '…' : ''}” 요청에는 ${primaryPick.name}을 먼저 권합니다`,
+    summary: `입력하신 요청을 바탕으로 ‘${label}’ 비중을 적용해 상위 10개 후보를 다시 점수화했습니다. ${primaryPick.name}(${primaryPick.weightedScore}점)이 가장 앞섰고, 대안으로는 ${runnerUp.name}(${runnerUp.weightedScore}점)이 뒤따릅니다.`,
+    reasons,
+    runnerUpReason: `${runnerUp.name}은 ${runnerUp.evidence.global} · ${runnerUp.evidence.stability} 지표로 대안 1순위입니다.`,
+    watchOut,
+    followUpSuggestions,
+    engine: 'weighted-rules',
+    generatedAt: new Date().toISOString(),
+    disclaimer: VERDICT_DISCLAIMER,
+  };
+}
+
+export async function generateGeminiCategoryRecommendation(args: {
+  cat: CategoryFactCheck;
+  userRequest: string;
+  history?: CategoryRecommendHistoryItem[];
+  apiKey: string;
+}): Promise<CategoryRecommendationResult | null> {
+  const { cat, userRequest, history = [], apiKey } = args;
+  const { weights, label } = inferWeightsFromRequest(userRequest);
+  const candidates = scoreCategoryCandidates(cat, weights).sort(
+    (a, b) => b.weightedScore - a.weightedScore
+  );
+  if (candidates.length < 2) return null;
+
+  const validMap = new Map(candidates.map((c) => [c.slug, c]));
+  const excerpts = (cat.featuredQuestion?.responses ?? []).slice(0, 3).map((r) => ({
+    surface: r.displayName,
+    excerpt: r.excerpt.slice(0, 220),
+    entities: r.entities.slice(0, 5).map((e) => e.name),
+  }));
+
+  const systemPrompt = `당신은 소비자가 결제 전날 밤에 읽는 차분하고 솔직한 매거진 에디터 '결제 전야'입니다.
+아래 품목의 상위 10개 후보(실측 GenRank 지표 포함)와 사용자 요청사항, 이전 추천 기록(history)을 검토해 JSON으로만 답하세요.
+반드시 지킬 규칙:
+1. primarySlug와 runnerUpSlug는 반드시 제공된 candidates의 slug 중 서로 다른 2개여야 합니다. 절대 목록 밖 제품이나 없는 slug를 만들지 마세요.
+2. 사용자가 "다른 제품", "말고", "제외", "대안" 등을 요청하면 history에 이미 나온 slug는 피해서 새 후보를 고르세요.
+3. 입력에 없는 가격·스펙·AS 기간을 절대 지어내지 말고, 제공된 실측 수치와 일반적 확인 포인트만 쓰세요.
+4. AI 과장 표현("혁신적인", "인사이트", "한눈에", "스마트한", "완벽한", "강력 추천") 금지. 담백한 한국어 사용.
+5. 출력 JSON 스키마:
+{
+  "primarySlug": "candidates 안의 slug",
+  "runnerUpSlug": "candidates 안의 다른 slug",
+  "headline": "한 줄 핵심 추천 결론 (20~42자)",
+  "summary": "요청사항과 실측 수치를 연결한 추천 이유 2~3문장",
+  "reasons": ["실측 수치가 포함된 근거 1", "근거 2", "근거 3"],
+  "runnerUpReason": "대안 후보를 고를 만한 이유 1~2문장",
+  "watchOut": "결제 전 꼭 확인할 주의점 1~2문장",
+  "followUpSuggestions": ["사용자가 이어서 눌러 볼 만한 재추천 질문 3개 (짧은 한국어 문장)"]
+}`;
+
+  const payload = {
+    category: cat.nameKo,
+    weekStartKo: cat.weekStartKo,
+    appliedCriteria: label,
+    weightsPct: weights,
+    categoryContext: {
+      overlapKoEnPct: cat.crossCountry.overlapRateKoEn,
+      overlapKoJaPct: cat.crossCountry.overlapRateKoJa,
+      commercialBiasPct: cat.citationBias.commercialBiasPct,
+      editorialPublicPct: cat.citationBias.editorialPublicPct,
+      topDomains: cat.citationBias.domains.slice(0, 4).map((d) => `${d.domain}(${d.typeLabelKo} ${d.sharePct}%)`),
+    },
+    candidates: candidates.map((c) => ({
+      slug: c.slug,
+      name: c.name,
+      rankKo: c.rankKo,
+      enRank: c.enRank,
+      jaRank: c.jaRank,
+      weightedScore: c.weightedScore,
+      scores: {
+        global: c.globalScore,
+        sourceTrust: c.sourceTrustScore,
+        aiConsensus: c.aiConsensusScore,
+        stability: c.stabilityScore,
+      },
+      evidence: c.evidence,
+    })),
+    aiAnswerExcerpts: excerpts,
+    previousRecommendations: history.slice(-5),
+    userRequest: userRequest.trim(),
+  };
+
+  for (const model of GEMINI_MODELS) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `${systemPrompt}\n\n[추천 요청 데이터]\n${JSON.stringify(payload, null, 2)}`,
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.4,
+            responseMimeType: 'application/json',
+          },
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+
+      if (!res.ok) {
+        if (res.status === 429 || res.status === 404 || res.status >= 500) {
+          continue;
+        }
+        return null;
+      }
+
+      const data = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!text) continue;
+
+      const parsed = JSON.parse(text) as {
+        primarySlug?: string;
+        runnerUpSlug?: string;
+        headline?: string;
+        summary?: string;
+        reasons?: string[];
+        runnerUpReason?: string;
+        watchOut?: string;
+        followUpSuggestions?: string[];
+      };
+
+      const primary = parsed.primarySlug ? validMap.get(parsed.primarySlug) : undefined;
+      if (!primary || !parsed.headline || !parsed.summary || !Array.isArray(parsed.reasons)) {
+        continue;
+      }
+      const runnerUp =
+        (parsed.runnerUpSlug && parsed.runnerUpSlug !== primary.slug
+          ? validMap.get(parsed.runnerUpSlug)
+          : undefined) ??
+        candidates.find((c) => c.slug !== primary.slug) ??
+        primary;
+
+      const followUps = Array.isArray(parsed.followUpSuggestions)
+        ? parsed.followUpSuggestions.map((s) => String(s).trim()).filter(Boolean).slice(0, 3)
+        : [];
+
+      return {
+        categoryKey: cat.key,
+        categoryLabel: cat.shortLabel,
+        primaryPick: primary,
+        runnerUp,
+        appliedPresetLabel: label,
+        headline: parsed.headline.trim(),
+        summary: parsed.summary.trim(),
+        reasons: parsed.reasons.map((r) => String(r).trim()).filter(Boolean).slice(0, 3),
+        runnerUpReason: (parsed.runnerUpReason || `${runnerUp.name}이 차선 후보입니다.`).trim(),
+        watchOut: (parsed.watchOut || '결제 전 실가격과 AS 조건을 함께 확인하세요.').trim(),
+        followUpSuggestions:
+          followUps.length > 0
+            ? followUps
+            : [
+                '방금 추천한 것 말고 다른 대안으로 다시 추천해 줘',
+                '해외에서도 검증된 모델로 다시 골라 줘',
+                '국내 AS와 안정성이 우선인 제품으로 바꿔 줘',
+              ],
+        engine: 'gemini-live',
         modelName: model,
         generatedAt: new Date().toISOString(),
         disclaimer: VERDICT_DISCLAIMER,

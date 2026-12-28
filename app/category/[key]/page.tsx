@@ -10,6 +10,7 @@ import {
 } from '@/lib/beforebuy-types';
 import { GenRankLink } from '@/components/beforebuy/GenRankLink';
 import { SaveCompareButton } from '@/components/beforebuy/CategoryActionButtons';
+import { CategoryRecommendBox } from '@/components/beforebuy/CategoryRecommendBox';
 import { DomainFavicon } from '@/components/DomainFavicon';
 import { readSessionKeys } from '@/lib/beforebuy-session';
 
@@ -69,7 +70,7 @@ export default async function CategoryDetailPage({
             className="inline-flex items-center gap-1 font-medium text-[#D6CFC3] hover:text-[#C9A96E]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>전체 품목으로</span>
+            <span>홈으로</span>
           </Link>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <GenRankLink kind="category" slug={cat.key} lang="ko" weekStart={cat.weekStartKo} dark />
@@ -108,6 +109,13 @@ export default async function CategoryDetailPage({
           )}
         </div>
       </section>
+
+      {/* Iterative Custom-Request Recommendation Box */}
+      <CategoryRecommendBox
+        categoryKey={cat.key}
+        categoryLabel={cat.shortLabel}
+        categoryNameKo={cat.nameKo}
+      />
 
       {/* 3-Country Top 10: Desktop table & Mobile vertical cards */}
       <section className="space-y-4">
