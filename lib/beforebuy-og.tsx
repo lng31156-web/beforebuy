@@ -14,10 +14,10 @@ async function loadGoogleSubsetFont(text: string, weight: 400 | 700): Promise<Ar
 
   try {
     const cssUrl = `https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@${weight}&text=${encodeURIComponent(uniqueChars)}`;
-    // Request with Safari 5.1 / legacy UA so Google Fonts returns TrueType (.ttf) compatible with Satori
     const cssRes = await fetch(cssUrl, {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (Macintosh; U; Intel Mac OS X 10_6_8; en-us) AppleWebKit/533.21.1 (KHTML, like Gecko) Version/5.0.5 Safari/533.21.1',
+        'User-Agent':
+          'Mozilla/5.0 (Macintosh; U; Intel Mac OS X 10_6_8; en-us) AppleWebKit/533.21.1 (KHTML, like Gecko) Version/5.0.5 Safari/533.21.1',
       },
       signal: AbortSignal.timeout(4000),
     });
@@ -52,7 +52,7 @@ export interface EditorialOgProps {
 
 export async function renderEditorialOg(props: EditorialOgProps) {
   const allText = [
-    '결제 전야 BeforeBuy 출처: GenRank.com',
+    '결제 전야 BEFOREBUY 출처: GenRank.com',
     props.kicker,
     props.title,
     props.subtitle,
@@ -71,14 +71,10 @@ export async function renderEditorialOg(props: EditorialOgProps) {
   ]);
 
   const fonts: Array<{ name: string; data: ArrayBuffer; weight: 400 | 700; style: 'normal' }> = [];
-  if (fontReg) {
-    fonts.push({ name: 'NotoKR', data: fontReg, weight: 400, style: 'normal' });
-  }
-  if (fontBold) {
-    fonts.push({ name: 'NotoKR', data: fontBold, weight: 700, style: 'normal' });
-  }
+  if (fontReg) fonts.push({ name: 'NotoKR', data: fontReg, weight: 400, style: 'normal' });
+  if (fontBold) fonts.push({ name: 'NotoKR', data: fontBold, weight: 700, style: 'normal' });
 
-  const accentHex = props.accent === 'forest' ? '#166534' : '#B9381F';
+  const accentHex = props.accent === 'forest' ? '#1F5E3B' : '#C84B2A';
   const fontFamily = fonts.length > 0 ? 'NotoKR, sans-serif' : 'sans-serif';
 
   return new ImageResponse(
@@ -87,119 +83,126 @@ export async function renderEditorialOg(props: EditorialOgProps) {
         style={{
           width: '100%',
           height: '100%',
-          backgroundColor: '#F8F6F1',
-          color: '#18181B',
+          backgroundColor: '#F5EFE6',
+          color: '#1A1917',
           display: 'flex',
           flexDirection: 'column',
           justifyContent: 'space-between',
-          padding: '56px 64px',
           fontFamily,
-          borderTop: `12px solid ${accentHex}`,
         }}
       >
-        {/* Top Masthead */}
+        {/* Midnight Masthead Band */}
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
-            borderBottom: '2px solid #18181B',
-            paddingBottom: '20px',
+            backgroundColor: '#161513',
+            color: '#F5EFE6',
+            padding: '28px 64px',
+            borderBottom: `6px solid ${accentHex}`,
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '14px' }}>
-            <span style={{ fontSize: '30px', fontWeight: 700, color: '#18181B' }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: '16px' }}>
+            <span style={{ fontSize: '30px', fontWeight: 700, color: '#F5EFE6' }}>
               결제 전야
             </span>
-            <span style={{ fontSize: '18px', fontWeight: 700, color: accentHex, letterSpacing: '0.12em' }}>
+            <span style={{ fontSize: '16px', fontWeight: 700, color: '#C9A96E', letterSpacing: '0.18em' }}>
               BEFOREBUY
             </span>
           </div>
-          <span style={{ fontSize: '18px', fontWeight: 400, color: '#57534E' }}>
-            {props.kicker}
-          </span>
+          <span style={{ fontSize: '18px', color: '#CFC7BB' }}>{props.kicker}</span>
         </div>
 
-        {/* Center Headline */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '8px' }}>
-          <div
-            style={{
-              fontSize: props.title.length > 26 ? '42px' : '52px',
-              fontWeight: 700,
-              lineHeight: 1.24,
-              color: '#18181B',
-              letterSpacing: '-0.02em',
-            }}
-          >
-            {props.title.length > 60 ? `${props.title.slice(0, 59)}…` : props.title}
-          </div>
-          <div style={{ fontSize: '23px', fontWeight: 400, color: '#57534E', lineHeight: 1.4 }}>
-            {props.subtitle.length > 74 ? `${props.subtitle.slice(0, 73)}…` : props.subtitle}
-          </div>
-        </div>
-
-        {/* Bottom Evidence Strip */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <div
-            style={{
-              display: 'flex',
-              backgroundColor: '#FFFFFF',
-              border: '1px solid #C8C0B4',
-              padding: '22px 26px',
-              justifyContent: 'space-between',
-              gap: '20px',
-            }}
-          >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
-              <span style={{ fontSize: '15px', color: '#57534E' }}>{props.leftLabel}</span>
-              <span style={{ fontSize: '22px', fontWeight: 700, color: '#18181B', lineHeight: 1.3 }}>
-                {props.leftValue.length > 22 ? `${props.leftValue.slice(0, 21)}…` : props.leftValue}
-              </span>
+        {/* Center Warm Linen Body */}
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            flex: 1,
+            padding: '44px 64px 48px',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div
+              style={{
+                fontSize: props.title.length > 26 ? '42px' : '52px',
+                fontWeight: 700,
+                lineHeight: 1.24,
+                color: '#1A1917',
+                letterSpacing: '-0.02em',
+              }}
+            >
+              {props.title.length > 60 ? `${props.title.slice(0, 59)}…` : props.title}
             </div>
-            {props.midLabel && props.midValue ? (
+            <div style={{ fontSize: '23px', color: '#716B62', lineHeight: 1.4 }}>
+              {props.subtitle.length > 74 ? `${props.subtitle.slice(0, 73)}…` : props.subtitle}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div
+              style={{
+                display: 'flex',
+                backgroundColor: '#FBF8F3',
+                border: '1.5px solid #C4B9A7',
+                padding: '22px 26px',
+                justifyContent: 'space-between',
+                gap: '20px',
+              }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
+                <span style={{ fontSize: '15px', color: '#716B62' }}>{props.leftLabel}</span>
+                <span style={{ fontSize: '22px', fontWeight: 700, color: '#1A1917', lineHeight: 1.3 }}>
+                  {props.leftValue.length > 22 ? `${props.leftValue.slice(0, 21)}…` : props.leftValue}
+                </span>
+              </div>
+              {props.midLabel && props.midValue ? (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '6px',
+                    flex: 1,
+                    borderLeft: '1px solid #DDD5C7',
+                    paddingLeft: '20px',
+                  }}
+                >
+                  <span style={{ fontSize: '15px', color: '#716B62' }}>{props.midLabel}</span>
+                  <span style={{ fontSize: '22px', fontWeight: 700, color: '#1A1917', lineHeight: 1.3 }}>
+                    {props.midValue.length > 22 ? `${props.midValue.slice(0, 21)}…` : props.midValue}
+                  </span>
+                </div>
+              ) : null}
               <div
                 style={{
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '6px',
                   flex: 1,
-                  borderLeft: '1px solid #E2DDD4',
+                  borderLeft: '1px solid #DDD5C7',
                   paddingLeft: '20px',
                 }}
               >
-                <span style={{ fontSize: '15px', color: '#57534E' }}>{props.midLabel}</span>
-                <span style={{ fontSize: '22px', fontWeight: 700, color: '#18181B', lineHeight: 1.3 }}>
-                  {props.midValue.length > 22 ? `${props.midValue.slice(0, 21)}…` : props.midValue}
+                <span style={{ fontSize: '15px', color: '#716B62' }}>{props.rightLabel}</span>
+                <span style={{ fontSize: '22px', fontWeight: 700, color: accentHex, lineHeight: 1.3 }}>
+                  {props.rightValue.length > 22 ? `${props.rightValue.slice(0, 21)}…` : props.rightValue}
                 </span>
               </div>
-            ) : null}
+            </div>
+
             <div
               style={{
                 display: 'flex',
-                flexDirection: 'column',
-                gap: '6px',
-                flex: 1,
-                borderLeft: '1px solid #E2DDD4',
-                paddingLeft: '20px',
+                justifyContent: 'space-between',
+                fontSize: '17px',
+                color: '#716B62',
               }}
             >
-              <span style={{ fontSize: '15px', color: '#57534E' }}>{props.rightLabel}</span>
-              <span style={{ fontSize: '22px', fontWeight: 700, color: accentHex, lineHeight: 1.3 }}>
-                {props.rightValue.length > 22 ? `${props.rightValue.slice(0, 21)}…` : props.rightValue}
-              </span>
+              <span>출처: GenRank.com</span>
+              <span>{props.footerRight}</span>
             </div>
-          </div>
-
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              fontSize: '17px',
-              color: '#57534E',
-            }}
-          >
-            <span>출처: GenRank.com</span>
-            <span>{props.footerRight}</span>
           </div>
         </div>
       </div>

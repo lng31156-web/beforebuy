@@ -26,7 +26,6 @@ export function CompareTray({
     lookupMap.set(`${r.categoryKey}::${r.slug}`, r);
   }
 
-  // Prefer pairing two items from the same category for direct /vs URL
   let vsHref: string | null = null;
   let vsLabel = '두 제품 견주기';
   if (items.length >= 2) {
@@ -49,11 +48,11 @@ export function CompareTray({
     <div
       role="region"
       aria-label="비교함 및 관심 제품"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#C8C0B4] bg-[#FFFFFF]"
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#2C2A26] bg-[#161513] text-[#F5EFE6]"
     >
       <div className="mx-auto max-w-6xl px-4 py-3 sm:px-6">
         {lastLimitNotice && (
-          <div className="mb-2 flex items-center justify-between gap-2 border border-[#B9381F]/30 bg-[#FEF2EE] px-3 py-1.5 text-xs text-[#9A2E19]">
+          <div className="mb-2 flex items-center justify-between gap-2 border border-[#C84B2A]/50 bg-[#2A1D19] px-3 py-1.5 text-xs text-[#F5C6B8]">
             <span>{lastLimitNotice}</span>
             <button
               type="button"
@@ -66,7 +65,7 @@ export function CompareTray({
         )}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-[#18181B] tabular-nums">
+            <span className="text-xs font-semibold text-[#C9A96E] tabular-nums">
               비교함 {items.length}/3
             </span>
             {items.map((item) => {
@@ -78,18 +77,18 @@ export function CompareTray({
               return (
                 <span
                   key={`${item.categoryKey}::${item.slug}`}
-                  className="inline-flex max-w-[230px] items-center gap-1.5 border border-[#E2DDD4] bg-[#F8F6F1] px-2.5 py-1 text-xs text-[#18181B]"
+                  className="inline-flex max-w-[230px] items-center gap-1.5 border border-[#3E3A33] bg-[#22201D] px-2.5 py-1 text-xs text-[#F5EFE6]"
                 >
                   <Link
                     href={`/brand/${encodeSlugSegment(item.slug)}`}
-                    className="truncate font-medium hover:underline"
+                    className="truncate font-medium hover:text-[#C9A96E]"
                   >
                     {item.name}
                   </Link>
                   {delta !== null && delta !== 0 && (
                     <span
                       className={`shrink-0 tabular-nums font-semibold ${
-                        delta > 0 ? 'text-[#166534]' : 'text-[#B9381F]'
+                        delta > 0 ? 'text-[#7BC49B]' : 'text-[#F09178]'
                       }`}
                     >
                       {delta > 0 ? `+${delta}` : delta}
@@ -99,7 +98,7 @@ export function CompareTray({
                     type="button"
                     onClick={() => removeItem(item.categoryKey, item.slug)}
                     aria-label={`${item.name} 비교함에서 제거`}
-                    className="shrink-0 text-[#57534E] hover:text-[#18181B]"
+                    className="shrink-0 text-[#A8A095] hover:text-[#F5EFE6]"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -111,20 +110,20 @@ export function CompareTray({
             {vsHref ? (
               <Link
                 href={vsHref}
-                className="inline-flex items-center gap-1.5 bg-[#18181B] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#B9381F]"
+                className="inline-flex items-center gap-1.5 bg-[#C84B2A] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#AE3E20]"
               >
                 <span className="max-w-[220px] truncate">{vsLabel}</span>
                 <ArrowRight className="h-3.5 w-3.5 shrink-0" />
               </Link>
             ) : (
-              <span className="text-xs text-[#57534E]">
-                같은 품목 2개를 담으면 바로 견줍니다
+              <span className="text-xs text-[#A8A095]">
+                같은 품목 2개를 담으면 바로 비교표를 엽니다
               </span>
             )}
             <button
               type="button"
               onClick={clearAll}
-              className="shrink-0 text-xs text-[#57534E] underline underline-offset-2 hover:text-[#18181B]"
+              className="shrink-0 text-xs text-[#A8A095] underline underline-offset-4 hover:text-[#F5EFE6]"
             >
               비우기
             </button>

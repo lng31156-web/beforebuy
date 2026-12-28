@@ -321,21 +321,21 @@ export function verdictMeta(verdict: CrossCountryVerdict): {
       return {
         label: '한·미·일 3개국 공통 추천',
         short: '3개국 공통',
-        toneClass: 'border-[#166534]/30 bg-[#F0FDF4] text-[#166534]',
-        description: '한국·북미·일본 AI 상위권에 모두 오른 검증된 제품·브랜드입니다.',
+        toneClass: 'border-[#1F5E3B]/30 bg-[#EEF6F1] text-[#1F5E3B]',
+        description: '한국·북미·일본 AI 상위권에 함께 오른 제품·브랜드입니다.',
       };
     case 'kr-us':
       return {
         label: '한·미 공통 추천',
         short: '한·미 공통',
-        toneClass: 'border-[#334155]/25 bg-[#F1F5F9] text-[#1E293B]',
+        toneClass: 'border-[#716B62]/30 bg-[#F2ECE2] text-[#3F3A32]',
         description: '한국과 북미 AI 상위권에서 함께 추천되었습니다.',
       };
     case 'kr-jp':
       return {
         label: '한·일 공통 추천',
         short: '한·일 공통',
-        toneClass: 'border-[#334155]/25 bg-[#F1F5F9] text-[#1E293B]',
+        toneClass: 'border-[#716B62]/30 bg-[#F2ECE2] text-[#3F3A32]',
         description: '한국과 일본 AI 상위권에서 함께 추천되었습니다.',
       };
     case 'korea-only':
@@ -343,7 +343,7 @@ export function verdictMeta(verdict: CrossCountryVerdict): {
       return {
         label: '한국 AI 전용 추천',
         short: '한국 전용',
-        toneClass: 'border-[#B9381F]/30 bg-[#FEF2EE] text-[#9A2E19]',
+        toneClass: 'border-[#C84B2A]/30 bg-[#FBF0EC] text-[#9C371D]',
         description: '한국 AI 상위권에만 노출되며, 북미·일본 상위권에서는 확인되지 않았습니다.',
       };
   }

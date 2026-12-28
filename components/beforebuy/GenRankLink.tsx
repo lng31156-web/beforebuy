@@ -13,6 +13,7 @@ interface GenRankLinkProps {
   label?: string;
   weekStart?: string;
   compact?: boolean;
+  dark?: boolean;
   className?: string;
 }
 
@@ -23,6 +24,7 @@ export function GenRankLink({
   label,
   weekStart,
   compact = false,
+  dark = false,
   className = '',
 }: GenRankLinkProps) {
   const href =
@@ -36,24 +38,30 @@ export function GenRankLink({
   const text =
     label ||
     (kind === 'category'
-      ? `GenRank ${langBadge} 원본`
+      ? `GenRank ${langBadge} 원문`
       : kind === 'question'
-        ? `GenRank 질문 원본`
+        ? `GenRank 질문 원문`
         : 'GenRank.com');
 
+  const linkCls = dark
+    ? 'border-[#C9A96E]/50 text-[#F5EFE6] hover:border-[#C9A96E] hover:text-[#C9A96E]'
+    : 'border-[#C4B9A7] text-[#44403C] hover:border-[#1A1917] hover:text-[#1A1917]';
+
+  const dateCls = dark ? 'text-[#A8A095]' : 'text-[#716B62]';
+
   return (
-    <span className={`inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-xs ${className}`}>
+    <span className={`inline-flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs ${className}`}>
       <a
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="inline-flex items-center gap-1 border-b border-[#C8C0B4] pb-px font-medium text-[#3F3F46] transition-colors hover:border-[#18181B] hover:text-[#18181B]"
+        className={`inline-flex items-center gap-1 border-b pb-px font-medium transition-colors ${linkCls}`}
       >
         <span>{text}</span>
         <ArrowUpRight className="h-3 w-3 shrink-0" aria-hidden="true" />
       </a>
       {weekStart && !compact && (
-        <span className="tabular-nums text-[#57534E]">측정 주 {weekStart}</span>
+        <span className={`tabular-nums ${dateCls}`}>{weekStart} 기준</span>
       )}
     </span>
   );

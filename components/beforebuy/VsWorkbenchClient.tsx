@@ -18,10 +18,10 @@ interface VsWorkbenchClientProps {
 }
 
 const CHECKLIST_ITEMS = [
-  { id: 'overseas-reviews', label: '해외 추천 모델과 실사용 장단점을 대조했다' },
-  { id: 'citation-origin', label: '상위 추천의 출처가 쇼핑몰·광고 비중이 과하지 않은지 확인했다' },
-  { id: 'warranty-as', label: '국내 정식 AS·교환·반품 조건을 확인했다' },
-  { id: 'final-price', label: '최종 결제 실가격과 카드·배송비를 비교했다' },
+  { id: 'overseas-reviews', label: '해외 추천 모델과 장단점을 함께 살펴봤다' },
+  { id: 'citation-origin', label: '추천 근거가 쇼핑몰·블로그에만 치우치지 않았는지 확인했다' },
+  { id: 'warranty-as', label: '국내 정식 AS와 교환·반품 조건을 확인했다' },
+  { id: 'final-price', label: '실제 결제 금액과 배송 조건을 비교했다' },
 ];
 
 export function VsWorkbenchClient({
@@ -84,24 +84,24 @@ export function VsWorkbenchClient({
 
   return (
     <div className="space-y-10">
-      {/* 12-week Trend Sparkline */}
-      <section className="border border-[#E2DDD4] bg-white p-5 sm:p-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#E2DDD4] pb-3">
+      {/* 12-week Rank Trend */}
+      <section className="border border-[#DDD5C7] bg-[#FBF8F3] p-5 sm:p-7">
+        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-dashed border-[#C4B9A7] pb-3.5">
           <div>
-            <h2 className="font-editorial text-lg font-bold text-[#18181B]">
-              최근 순위 추이 (한국 주간 인덱스)
+            <h2 className="font-editorial text-xl font-bold text-[#1A1917]">
+              최근 12주간의 추천 순위 흐름
             </h2>
-            <p className="mt-0.5 text-xs text-[#57534E]">
-              숫자가 낮을수록(1위에 가까울수록) AI 추천 순위가 높습니다. 측정 주 기준 {weekStart}
+            <p className="mt-1 text-xs text-[#716B62]">
+              선에 표시된 숫자가 작을수록(1위에 가까울수록) AI가 더 자주, 먼저 추천한 제품입니다. · {weekStart} 기준
             </p>
           </div>
           <div className="flex items-center gap-4 text-xs">
-            <span className="inline-flex items-center gap-1.5 font-medium text-[#18181B]">
-              <span className="inline-block h-2 w-4 bg-[#18181B]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 font-medium text-[#1A1917]">
+              <span className="inline-block h-2 w-4 bg-[#1A1917]" aria-hidden="true" />
               {brandA.name}
             </span>
-            <span className="inline-flex items-center gap-1.5 font-medium text-[#B9381F]">
-              <span className="inline-block h-2 w-4 bg-[#B9381F]" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 font-medium text-[#C84B2A]">
+              <span className="inline-block h-2 w-4 bg-[#C84B2A]" aria-hidden="true" />
               {brandB.name}
             </span>
           </div>
@@ -122,24 +122,24 @@ export function VsWorkbenchClient({
           { label: brandA.name, links: linksA },
           { label: brandB.name, links: linksB },
         ].map((item) => (
-          <div key={item.label} className="border border-[#E2DDD4] bg-white p-5">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-[#57534E]">
-              실가격·구매처 바로가기
+          <div key={item.label} className="border border-[#DDD5C7] bg-[#FBF8F3] p-5 sm:p-6">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#716B62]">
+              실가격 확인하기
             </p>
-            <h3 className="mt-1 font-editorial text-base font-bold text-[#18181B]">
+            <h3 className="mt-1 font-editorial text-lg font-bold text-[#1A1917]">
               {item.label}
             </h3>
-            <div className="mt-3 flex flex-wrap gap-2">
+            <div className="mt-3.5 flex flex-wrap gap-2">
               {item.links.map((lk) => (
                 <a
                   key={lk.label}
                   href={lk.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 border border-[#C8C0B4] bg-[#F8F6F1] px-2.5 py-1.5 text-xs font-medium text-[#18181B] hover:border-[#18181B]"
+                  className="inline-flex items-center gap-1 border border-[#C4B9A7] bg-white px-3 py-1.5 text-xs font-medium text-[#1A1917] transition-colors hover:border-[#1A1917]"
                 >
                   <span>{lk.label}</span>
-                  <ExternalLink className="h-3 w-3 text-[#57534E]" aria-hidden="true" />
+                  <ExternalLink className="h-3 w-3 text-[#716B62]" aria-hidden="true" />
                 </a>
               ))}
             </div>
@@ -147,35 +147,38 @@ export function VsWorkbenchClient({
         ))}
       </section>
 
-      {/* Personal Decision Checklist & Memo */}
-      <section className="border border-[#18181B] bg-white p-5 sm:p-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#E2DDD4] pb-3">
+      {/* Midnight-accented Decision Receipt Card */}
+      <section className="border border-[#1A1917] bg-[#FBF8F3] p-5 sm:p-7">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-dashed border-[#C4B9A7] pb-4">
           <div>
-            <h2 className="font-editorial text-lg font-bold text-[#18181B]">
-              결제 전야 체크리스트 & 메모
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#C84B2A]">
+              Decision Memo
+            </p>
+            <h2 className="mt-1 font-editorial text-xl font-bold text-[#1A1917]">
+              결제 전 체크리스트와 한 줄 메모
             </h2>
-            <p className="mt-0.5 text-xs text-[#57534E]">
-              작성한 체크 상태와 메모는 이 브라우저에 자동 저장되어 내일 다시 열어도 그대로 남습니다.
+            <p className="mt-1 text-xs text-[#716B62]">
+              체크한 항목과 메모는 이 브라우저에 그대로 남아 내일 아침 다시 꺼내 볼 수 있습니다.
             </p>
           </div>
-          <span className="tabular-nums text-xs font-semibold text-[#18181B]">
-            {checkedCount} / {CHECKLIST_ITEMS.length} 확인됨
+          <span className="tabular-nums border border-[#1A1917] bg-[#161513] px-2.5 py-1 text-xs font-semibold text-[#F5EFE6]">
+            {checkedCount} / {CHECKLIST_ITEMS.length}
           </span>
         </div>
 
-        <ul className="mt-4 divide-y divide-[#E2DDD4]">
+        <ul className="mt-4 divide-y divide-[#EBE4D7]">
           {CHECKLIST_ITEMS.map((it) => (
-            <li key={it.id} className="py-2.5">
-              <label className="flex cursor-pointer items-start gap-2.5 text-sm text-[#18181B]">
+            <li key={it.id} className="py-3">
+              <label className="flex cursor-pointer items-start gap-2.5 text-sm text-[#1A1917]">
                 <input
                   type="checkbox"
                   checked={Boolean(checked[it.id])}
                   onChange={(e) =>
                     setChecked((prev) => ({ ...prev, [it.id]: e.target.checked }))
                   }
-                  className="mt-0.5 h-4 w-4 accent-[#18181B]"
+                  className="mt-0.5 h-4 w-4 accent-[#C84B2A]"
                 />
-                <span className={checked[it.id] ? 'text-[#57534E] line-through' : ''}>
+                <span className={checked[it.id] ? 'text-[#716B62] line-through' : ''}>
                   {it.label}
                 </span>
               </label>
@@ -184,21 +187,21 @@ export function VsWorkbenchClient({
         </ul>
 
         <div className="mt-5">
-          <p className="text-xs font-semibold text-[#18181B]">최종 선택 기록</p>
-          <div className="mt-2 flex flex-wrap gap-2">
+          <p className="text-xs font-semibold text-[#1A1917]">지금 마음이 기운 쪽</p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
             {[
               { id: 'A' as const, label: `${brandA.name} 쪽으로 기울음` },
               { id: 'B' as const, label: `${brandB.name} 쪽으로 기울음` },
-              { id: 'hold' as const, label: '하루 더 보류' },
+              { id: 'hold' as const, label: '하루 더 고민하기' },
             ].map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setWinner(opt.id)}
-                className={`border px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`border px-3.5 py-2 text-xs font-medium transition-colors ${
                   winner === opt.id
-                    ? 'border-[#18181B] bg-[#18181B] text-white'
-                    : 'border-[#C8C0B4] bg-[#F8F6F1] text-[#18181B] hover:border-[#18181B]'
+                    ? 'border-[#161513] bg-[#161513] text-[#F5EFE6]'
+                    : 'border-[#C4B9A7] bg-white text-[#1A1917] hover:border-[#1A1917]'
                 }`}
               >
                 {opt.label}
@@ -207,38 +210,38 @@ export function VsWorkbenchClient({
           </div>
         </div>
 
-        <div className="mt-4">
-          <label htmlFor="vs-memo" className="block text-xs font-semibold text-[#18181B]">
-            한 줄 결정 메모
+        <div className="mt-5">
+          <label htmlFor="vs-memo" className="block text-xs font-semibold text-[#1A1917]">
+            내일의 나를 위한 한 줄 메모
           </label>
           <textarea
             id="vs-memo"
             rows={2}
             value={memo}
             onChange={(e) => setMemo(e.target.value)}
-            placeholder="예: AS 때문에 국내 모델이 유리하지만, 내일 매장에서 무게만 확인 후 결제"
-            className="mt-1.5 w-full border border-[#C8C0B4] bg-[#F8F6F1] p-2.5 text-sm text-[#18181B] focus:border-[#18181B] focus:bg-white focus:outline-none"
+            placeholder="예: AS 때문에 국내 모델이 편하지만, 내일 매장에서 무게만 들어 보고 결제"
+            className="mt-1.5 w-full border border-[#C4B9A7] bg-white p-3 text-sm text-[#1A1917] placeholder:text-[#8E867B] focus:border-[#1A1917] focus:outline-none"
           />
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-[#E2DDD4] pt-4">
-          <p className="text-xs text-[#57534E]">
-            배우자·친구·동료와 이 비교표를 공유해 함께 결정할 수 있습니다.
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[#C4B9A7] pt-4">
+          <p className="text-xs text-[#716B62]">
+            함께 고르는 배우자나 친구에게 이 비교표 주소를 그대로 보낼 수 있습니다.
           </p>
           <button
             type="button"
             onClick={handleCopyLink}
-            className="inline-flex items-center gap-1.5 bg-[#18181B] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B9381F]"
+            className="inline-flex items-center gap-1.5 bg-[#161513] px-4 py-2.5 text-xs font-semibold text-[#F5EFE6] transition-colors hover:bg-[#C84B2A]"
           >
             {copied ? (
               <>
                 <Check className="h-3.5 w-3.5" />
-                <span>링크 복사됨</span>
+                <span>주소 복사됨</span>
               </>
             ) : (
               <>
                 <Copy className="h-3.5 w-3.5" />
-                <span>비교표 링크 복사</span>
+                <span>비교표 주소 복사</span>
               </>
             )}
           </button>
@@ -266,8 +269,8 @@ function RankTrendSvg({
 
   if (weeks.length < 2 || (ptsA.length === 0 && ptsB.length === 0)) {
     return (
-      <p className="py-6 text-xs text-[#57534E]">
-        선택한 두 제품 중 하나 이상이 최근 상위 8위 추이 데이터에 포함되어 있지 않습니다. 아래 실가격·체크리스트로 최종 판단을 이어가 보세요.
+      <p className="py-6 text-xs text-[#716B62]">
+        두 제품 중 하나 이상이 최근 상위 8위 추이 기록에 없습니다. 아래 실가격과 체크리스트로 비교를 이어가 보세요.
       </p>
     );
   }
@@ -275,7 +278,7 @@ function RankTrendSvg({
   const allRanks = [...ptsA, ...ptsB].map((p) => p.rank);
   const maxRank = Math.max(8, ...allRanks);
   const W = 680;
-  const H = 170;
+  const H = 175;
   const padL = 36;
   const padR = 16;
   const padT = 18;
@@ -309,7 +312,7 @@ function RankTrendSvg({
         viewBox={`0 0 ${W} ${H}`}
         className="h-auto w-full min-w-[420px]"
         role="img"
-        aria-label={`${nameA}와 ${nameB}의 최근 주간 AI 추천 순위 변화`}
+        aria-label={`${nameA}와 ${nameB}의 최근 주간 추천 순위 변화`}
       >
         {yTicks.map((r) => (
           <g key={r}>
@@ -318,15 +321,16 @@ function RankTrendSvg({
               y1={yFor(r)}
               x2={W - padR}
               y2={yFor(r)}
-              stroke="#E2DDD4"
+              stroke="#DDD5C7"
               strokeWidth="1"
+              strokeDasharray="3 3"
             />
             <text
               x={padL - 8}
               y={yFor(r) + 4}
               textAnchor="end"
               fontSize="11"
-              fill="#57534E"
+              fill="#716B62"
             >
               {r}위
             </text>
@@ -344,7 +348,7 @@ function RankTrendSvg({
               y={H - 8}
               textAnchor="middle"
               fontSize="11"
-              fill="#57534E"
+              fill="#716B62"
             >
               {w.slice(5)}
             </text>
@@ -352,46 +356,24 @@ function RankTrendSvg({
         })}
 
         {ptsA.length > 0 && (
-          <path
-            d={buildPath(ptsA)}
-            fill="none"
-            stroke="#18181B"
-            strokeWidth="2.5"
-          />
+          <path d={buildPath(ptsA)} fill="none" stroke="#1A1917" strokeWidth="2.5" />
         )}
         {ptsB.length > 0 && (
-          <path
-            d={buildPath(ptsB)}
-            fill="none"
-            stroke="#B9381F"
-            strokeWidth="2.5"
-          />
+          <path d={buildPath(ptsB)} fill="none" stroke="#C84B2A" strokeWidth="2.5" />
         )}
 
         {ptsA.map((p) => {
           const idx = weeks.indexOf(p.weekStart);
           if (idx === -1) return null;
           return (
-            <circle
-              key={`a-${p.weekStart}`}
-              cx={xFor(idx)}
-              cy={yFor(p.rank)}
-              r="3.5"
-              fill="#18181B"
-            />
+            <circle key={`a-${p.weekStart}`} cx={xFor(idx)} cy={yFor(p.rank)} r="3.5" fill="#1A1917" />
           );
         })}
         {ptsB.map((p) => {
           const idx = weeks.indexOf(p.weekStart);
           if (idx === -1) return null;
           return (
-            <circle
-              key={`b-${p.weekStart}`}
-              cx={xFor(idx)}
-              cy={yFor(p.rank)}
-              r="3.5"
-              fill="#B9381F"
-            />
+            <circle key={`b-${p.weekStart}`} cx={xFor(idx)} cy={yFor(p.rank)} r="3.5" fill="#C84B2A" />
           );
         })}
       </svg>

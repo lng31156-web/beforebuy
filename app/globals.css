@@ -1,24 +1,25 @@
 @import "tailwindcss";
 
 :root {
-  --bg-paper: #f8f6f1;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f1ede5;
-  --ink: #18181b;
-  --ink-secondary: #3f3f46;
-  --muted: #57534e;
-  --rule: #e2ddd4;
-  --rule-strong: #c8c0b4;
-  --vermilion: #b9381f;
-  --vermilion-soft: #fef2ee;
-  --forest: #166534;
-  --forest-soft: #f0fdf4;
-  --slate-accent: #1e293b;
+  --bg-midnight: #161513;
+  --bg-linen: #f5efe6;
+  --bg-ivory: #fbf8f3;
+  --bg-subtle: #ebe4d7;
+  --ink: #1a1917;
+  --ink-body: #44403c;
+  --muted: #716b62;
+  --rule: #ddd5c7;
+  --rule-dashed: #c4b9a7;
+  --terracotta: #c84b2a;
+  --terracotta-soft: #fbf0ec;
+  --forest: #1f5e3b;
+  --forest-soft: #eef6f1;
+  --sand: #c9a96e;
 }
 
 @layer base {
   html {
-    background-color: var(--bg-paper);
+    background-color: var(--bg-linen);
     color: var(--ink);
     font-family: "Noto Sans KR", "Noto Sans CJK KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
     scroll-behavior: smooth;
@@ -27,7 +28,7 @@
   }
 
   body {
-    background-color: var(--bg-paper);
+    background-color: var(--bg-linen);
     color: var(--ink);
     min-height: 100vh;
     overflow-x: hidden;
@@ -37,7 +38,7 @@
 
   h1, h2, h3, .font-editorial {
     font-family: "Noto Serif KR", "Noto Serif CJK KR", Georgia, "Times New Roman", serif;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
   }
 
   a {
@@ -53,10 +54,10 @@
   font-variant-numeric: tabular-nums;
 }
 
-.paper-rule {
-  border-color: var(--rule);
+.receipt-rule {
+  border-top: 1px dashed var(--rule-dashed);
 }
 
-.paper-rule-strong {
-  border-color: var(--rule-strong);
+.receipt-rule-dark {
+  border-top: 1px dashed #3e3a33;
 }
