@@ -397,6 +397,36 @@ export function resolveBrandIdentity(result: GEOPlanResponse): BrandIdentity {
     ? `${productPlan.productConceptSheet.targetPersona.split(' ')[0]}을 위한 새로운 기준, ${shortBrand}`
     : `${result.meta.category}의 새로운 기준, ${shortBrand}`;
 
+  const shortenClean = (text: string, maxLen = 16): string => {
+    const t = formatCreativeCopy(text || '').trim();
+    if (t.length <= maxLen) return t;
+    // 단일 영문/숫자 토큰이 살짝 길면 단어 중간을 자르지 않음 (예: GitHub Copilot)
+    if (t.length <= maxLen + 4) return t;
+    const sliced = t.slice(0, maxLen);
+    const lastSpace = sliced.lastIndexOf(' ');
+    if (lastSpace >= Math.floor(maxLen * 0.55)) {
+      return sliced.slice(0, lastSpace).replace(/[,·/]+$/, '').trim();
+    }
+    return sliced.trim();
+  };
+
+  const contextNotes = [
+    result.gapAnalysis.extractedWinningKeywords[0]?.models?.length
+      ? `${result.gapAnalysis.extractedWinningKeywords[0].models.slice(0, 2).join(' · ')} 핵심 언급 근거`
+      : '1위 경쟁사 AI 답변 핵심 근거',
+    result.gapAnalysis.extractedWinningKeywords[1]?.models?.length
+      ? `${result.gapAnalysis.extractedWinningKeywords[1].models.slice(0, 2).join(' · ')} 비교 기준 항목`
+      : '주요 AI 추천 비교 기준 항목',
+    result.gapAnalysis.priorityCitationChannels[0]?.domain
+      ? `${result.gapAnalysis.priorityCitationChannels[0].domain} 등 상위 인용 조건`
+      : '구매 의사결정 상위 인용 조건',
+  ];
+
+  const heritageClean =
+    baseChips[0].length >= 5
+      ? baseChips[0]
+      : `${result.meta.category} · AI 추천 핵심 전략`;
+
   return {
     brandKey: 'custom',
     verticalId: profile.id,
@@ -406,7 +436,7 @@ export function resolveBrandIdentity(result: GEOPlanResponse): BrandIdentity {
     monogram: deriveMonogram(shortBrand),
     philosophyKo: philKo,
     philosophyEn: pal.en,
-    heritageBadge: baseChips[0],
+    heritageBadge: heritageClean,
     brandPrimary: pal.primary,
     brandDeep: pal.deep,
     brandSurface: pal.surface,
@@ -422,9 +452,9 @@ export function resolveBrandIdentity(result: GEOPlanResponse): BrandIdentity {
       : `선택을 확신하게 만드는\n${shortBrand} 4대 팩트`,
     adProofBadge: isProduct ? 'LAUNCH SPECS' : 'VERIFIED FACTS',
     adProofMetrics: [
-      { label: '핵심 강점 01', value: baseChips[0].slice(0, 12), note: baseChips[0] },
-      { label: '핵심 강점 02', value: baseChips[1].slice(0, 12), note: baseChips[1] },
-      { label: '핵심 강점 03', value: baseChips[2].slice(0, 12), note: baseChips[2] },
+      { label: '핵심 강점 01', value: shortenClean(baseChips[0], 16), note: contextNotes[0] },
+      { label: '핵심 강점 02', value: shortenClean(baseChips[1], 16), note: contextNotes[1] },
+      { label: '핵심 강점 03', value: shortenClean(baseChips[2], 16), note: contextNotes[2] },
       {
         label: isProduct ? '타깃 고객' : '검증 기준',
         value: isProduct ? '맞춤 설계' : '실사용 검증',
