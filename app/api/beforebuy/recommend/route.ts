@@ -4,6 +4,8 @@ import {
   buildDeterministicCategoryRecommendation,
   generateGeminiCategoryRecommendation,
   type CategoryRecommendHistoryItem,
+  type DecisionPresetId,
+  type DecisionWeights,
 } from '@/lib/beforebuy-decision';
 import { readSessionKeys } from '@/lib/beforebuy-session';
 
@@ -13,6 +15,8 @@ export const dynamic = 'force-dynamic';
 interface RecommendRequestBody {
   categoryKey?: string;
   userRequest?: string;
+  presetId?: DecisionPresetId;
+  weights?: Partial<DecisionWeights>;
   history?: CategoryRecommendHistoryItem[];
 }
 
@@ -26,6 +30,10 @@ export async function POST(req: NextRequest) {
 
   const categoryKey = String(body.categoryKey || '').trim();
   const userRequest = String(body.userRequest || '').trim().slice(0, 240);
+  const presetId = body.presetId;
+  const weights = body.weights;
+  const hasExplicitCriteria = Boolean(presetId || weights);
+
   const rawHistory = Array.isArray(body.history) ? body.history : [];
   const history: CategoryRecommendHistoryItem[] = rawHistory
     .filter((h) => h && typeof h.pickedSlug === 'string' && typeof h.pickedName === 'string')
@@ -39,9 +47,9 @@ export async function POST(req: NextRequest) {
   if (!categoryKey) {
     return NextResponse.json({ error: '추천받을 품목을 확인해 주세요.' }, { status: 400 });
   }
-  if (userRequest.length < 2) {
+  if (userRequest.length < 2 && !hasExplicitCriteria) {
     return NextResponse.json(
-      { error: '원하시는 조건이나 요청사항을 2자 이상 적어 주세요.' },
+      { error: '추천 방식을 선택하거나 원하시는 조건을 2자 이상 적어 주세요.' },
       { status: 400 }
     );
   }
@@ -67,6 +75,8 @@ export async function POST(req: NextRequest) {
       userRequest,
       history,
       apiKey: geminiKey,
+      weights,
+      presetId,
     });
     if (live) {
       return NextResponse.json({ recommendation: live });
@@ -76,7 +86,9 @@ export async function POST(req: NextRequest) {
   const fallback = buildDeterministicCategoryRecommendation(
     cat,
     userRequest,
-    history.map((h) => h.pickedSlug)
+    history.map((h) => h.pickedSlug),
+    weights,
+    presetId
   );
   return NextResponse.json({ recommendation: fallback });
 }

@@ -793,12 +793,37 @@ function inferWeightsFromRequest(userRequest: string): {
   return { weights: DECISION_PRESETS[0].weights, label: '균형 기준' };
 }
 
+function resolveCategoryCriteria(
+  userRequest: string,
+  rawWeights?: Partial<DecisionWeights> | null,
+  presetId?: DecisionPresetId
+): { weights: DecisionWeights; label: string } {
+  if (rawWeights && typeof rawWeights === 'object') {
+    const weights = normalizeWeights(rawWeights);
+    const matchedId = presetId ?? detectPresetId(weights);
+    const matchedPreset = DECISION_PRESETS.find((p) => p.id === matchedId);
+    return {
+      weights,
+      label: matchedPreset?.label ?? '직접 조절',
+    };
+  }
+  if (presetId && presetId !== 'custom') {
+    const found = DECISION_PRESETS.find((p) => p.id === presetId);
+    if (found) {
+      return { weights: found.weights, label: found.label };
+    }
+  }
+  return inferWeightsFromRequest(userRequest);
+}
+
 export function buildDeterministicCategoryRecommendation(
   cat: CategoryFactCheck,
   userRequest: string,
-  historySlugs: string[] = []
+  historySlugs: string[] = [],
+  rawWeights?: Partial<DecisionWeights> | null,
+  presetId?: DecisionPresetId
 ): CategoryRecommendationResult {
-  const { weights, label } = inferWeightsFromRequest(userRequest);
+  const { weights, label } = resolveCategoryCriteria(userRequest, rawWeights, presetId);
   const scored = scoreCategoryCandidates(cat, weights).sort(
     (a, b) => b.weightedScore - a.weightedScore
   );
@@ -829,14 +854,22 @@ export function buildDeterministicCategoryRecommendation(
     '국내 AS와 꾸준한 인기가 최우선인 쪽으로 추천해 줘',
   ];
 
+  const headline = cleanReq
+    ? `“${cleanReq.slice(0, 26)}${cleanReq.length > 26 ? '…' : ''}” 요청에는 ${primaryPick.name}을 먼저 권합니다`
+    : `‘${label}’ 기준으로는 ${primaryPick.name}이 가장 앞섭니다`;
+
+  const summary = cleanReq
+    ? `선택하신 ‘${label}’ 비중과 요청사항을 반영해 상위 10개 후보를 다시 점수화했습니다. ${primaryPick.name}(${primaryPick.weightedScore}점)이 가장 앞섰고, 대안으로는 ${runnerUp.name}(${runnerUp.weightedScore}점)이 뒤따릅니다.`
+    : `선택하신 ‘${label}’ 가중치(해외 ${weights.global}% · 출처 ${weights.sourceTrust}% · AI 합의 ${weights.aiConsensus}% · 꾸준함 ${weights.stability}%)로 상위 10개 후보를 계산했습니다. ${primaryPick.name}(${primaryPick.weightedScore}점)이 1순위, ${runnerUp.name}(${runnerUp.weightedScore}점)이 대안입니다.`;
+
   return {
     categoryKey: cat.key,
     categoryLabel: cat.shortLabel,
     primaryPick,
     runnerUp,
     appliedPresetLabel: label,
-    headline: `“${cleanReq.slice(0, 26)}${cleanReq.length > 26 ? '…' : ''}” 요청에는 ${primaryPick.name}을 먼저 권합니다`,
-    summary: `입력하신 요청을 바탕으로 ‘${label}’ 비중을 적용해 상위 10개 후보를 다시 점수화했습니다. ${primaryPick.name}(${primaryPick.weightedScore}점)이 가장 앞섰고, 대안으로는 ${runnerUp.name}(${runnerUp.weightedScore}점)이 뒤따릅니다.`,
+    headline,
+    summary,
     reasons,
     runnerUpReason: `${runnerUp.name}은 ${runnerUp.evidence.global} · ${runnerUp.evidence.stability} 지표로 대안 1순위입니다.`,
     watchOut,
@@ -852,9 +885,11 @@ export async function generateGeminiCategoryRecommendation(args: {
   userRequest: string;
   history?: CategoryRecommendHistoryItem[];
   apiKey: string;
+  weights?: Partial<DecisionWeights> | null;
+  presetId?: DecisionPresetId;
 }): Promise<CategoryRecommendationResult | null> {
-  const { cat, userRequest, history = [], apiKey } = args;
-  const { weights, label } = inferWeightsFromRequest(userRequest);
+  const { cat, userRequest, history = [], apiKey, weights: rawWeights, presetId } = args;
+  const { weights, label } = resolveCategoryCriteria(userRequest, rawWeights, presetId);
   const candidates = scoreCategoryCandidates(cat, weights).sort(
     (a, b) => b.weightedScore - a.weightedScore
   );

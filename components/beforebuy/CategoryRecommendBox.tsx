@@ -2,10 +2,12 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowRight, Loader2, RefreshCw, SlidersHorizontal, Sparkles } from 'lucide-react';
 import type {
   CategoryRecommendHistoryItem,
   CategoryRecommendationResult,
+  DecisionPresetId,
+  DecisionWeights,
 } from '@/lib/beforebuy-decision';
 import { encodeSlugSegment } from '@/lib/beforebuy-types';
 import { useCompare } from './CompareContext';
@@ -14,6 +16,17 @@ interface CategoryRecommendBoxProps {
   categoryKey: string;
   categoryLabel: string;
   categoryNameKo: string;
+  presets: Array<{
+    id: Exclude<DecisionPresetId, 'custom'>;
+    label: string;
+    shortDesc: string;
+    weights: DecisionWeights;
+  }>;
+  weightMeta: Array<{
+    key: keyof DecisionWeights;
+    label: string;
+    hint: string;
+  }>;
 }
 
 const DEFAULT_CHIPS = [
@@ -26,8 +39,14 @@ export function CategoryRecommendBox({
   categoryKey,
   categoryLabel,
   categoryNameKo,
+  presets,
+  weightMeta,
 }: CategoryRecommendBoxProps) {
   const { geminiConnected, setKeyModalOpen } = useCompare();
+
+  const initialPreset = presets[0];
+  const [activePreset, setActivePreset] = useState<DecisionPresetId>(initialPreset.id);
+  const [draftWeights, setDraftWeights] = useState<DecisionWeights>(initialPreset.weights);
 
   const [requestText, setRequestText] = useState('');
   const [loading, setLoading] = useState(false);
@@ -35,13 +54,12 @@ export function CategoryRecommendBox({
   const [result, setResult] = useState<CategoryRecommendationResult | null>(null);
   const [history, setHistory] = useState<CategoryRecommendHistoryItem[]>([]);
 
-  const submitRecommendation = async (text: string) => {
-    const trimmed = text.trim();
-    if (trimmed.length < 2) {
-      setErrorMsg('원하시는 조건이나 요청사항을 2자 이상 적어 주세요.');
-      return;
-    }
-
+  const submitRecommendation = async (args: {
+    text: string;
+    presetId: DecisionPresetId;
+    weights: DecisionWeights;
+  }) => {
+    const trimmed = args.text.trim();
     setLoading(true);
     setErrorMsg(null);
     setRequestText(trimmed);
@@ -53,6 +71,8 @@ export function CategoryRecommendBox({
         body: JSON.stringify({
           categoryKey,
           userRequest: trimmed,
+          presetId: args.presetId,
+          weights: args.weights,
           history,
         }),
       });
@@ -69,7 +89,7 @@ export function CategoryRecommendBox({
       setHistory((prev) => [
         ...prev.slice(-5),
         {
-          request: trimmed,
+          request: trimmed || rec.appliedPresetLabel,
           pickedSlug: rec.primaryPick.slug,
           pickedName: rec.primaryPick.name,
         },
@@ -81,10 +101,40 @@ export function CategoryRecommendBox({
     }
   };
 
+  const handleSelectPreset = (preset: CategoryRecommendBoxProps['presets'][number]) => {
+    setActivePreset(preset.id);
+    setDraftWeights(preset.weights);
+    void submitRecommendation({
+      text: requestText,
+      presetId: preset.id,
+      weights: preset.weights,
+    });
+  };
+
+  const handleCustomWeightsSubmit = () => {
+    void submitRecommendation({
+      text: requestText,
+      presetId: 'custom',
+      weights: draftWeights,
+    });
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    void submitRecommendation(requestText);
+    void submitRecommendation({
+      text: requestText,
+      presetId: activePreset,
+      weights: draftWeights,
+    });
   };
+
+  const rawSum =
+    draftWeights.global +
+    draftWeights.sourceTrust +
+    draftWeights.aiConsensus +
+    draftWeights.stability;
+  const pctFor = (key: keyof DecisionWeights) =>
+    rawSum > 0 ? Math.round((draftWeights[key] / rawSum) * 100) : 25;
 
   const vsHref = result
     ? `/vs/${encodeURIComponent(categoryKey)}/${encodeSlugSegment(result.primaryPick.slug)}/${encodeSlugSegment(result.runnerUp.slug)}`
@@ -93,19 +143,19 @@ export function CategoryRecommendBox({
   return (
     <section
       id="recommend-box"
-      aria-label="내 요청사항으로 맞춤 추천받기"
+      aria-label="내 기준과 요청사항으로 맞춤 추천받기"
       className="space-y-4 border border-[#1A1917] border-l-4 border-l-[#C84B2A] bg-[#FBF8F3] p-5 sm:p-7"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#C84B2A]">
-            Request Again
+            My Criteria &amp; Request
           </p>
           <h2 className="mt-1 font-editorial text-xl font-bold text-[#1A1917] sm:text-2xl">
-            내 요청사항으로 {categoryLabel} 맞춤 추천받기
+            내 기준·요청사항으로 {categoryLabel} 맞춤 추천받기
           </h2>
           <p className="mt-1 text-xs text-[#716B62] sm:text-[13px]">
-            {categoryNameKo} 상위 10개 실측 데이터를 바탕으로 조건을 적을 때마다 후보를 다시 골라 드립니다.
+            추천 방식을 고르거나 조건을 적으면 {categoryNameKo} 상위 10개 실측 데이터를 바탕으로 후보를 다시 골라 드립니다.
           </p>
         </div>
 
@@ -121,6 +171,91 @@ export function CategoryRecommendBox({
         </span>
       </div>
 
+      {/* 4 Recommendation Criteria Presets */}
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {presets.map((p) => {
+          const isActive = activePreset === p.id;
+          return (
+            <button
+              key={p.id}
+              type="button"
+              disabled={loading}
+              onClick={() => handleSelectPreset(p)}
+              aria-pressed={isActive}
+              className={`border p-3 text-left transition-colors disabled:opacity-60 ${
+                isActive
+                  ? 'border-[#161513] bg-[#161513] text-[#F5EFE6]'
+                  : 'border-[#C4B9A7] bg-white text-[#1A1917] hover:border-[#1A1917]'
+              }`}
+            >
+              <span className="block text-sm font-semibold">{p.label}</span>
+              <span
+                className={`mt-1 block text-[11px] leading-snug ${
+                  isActive ? 'text-[#CFC7BB]' : 'text-[#716B62]'
+                }`}
+              >
+                {p.shortDesc}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Collapsible 4-Slider Fine-Tuning */}
+      <details className="border border-[#DDD5C7] bg-white">
+        <summary className="flex cursor-pointer items-center justify-between gap-2 px-4 py-3 text-xs font-semibold text-[#44403C] hover:text-[#1A1917]">
+          <span className="inline-flex items-center gap-1.5">
+            <SlidersHorizontal className="h-3.5 w-3.5 text-[#C84B2A]" />
+            세부 기준 직접 조절하기
+          </span>
+          <span className="tabular-nums text-[11px] font-normal text-[#716B62]">
+            해외 {pctFor('global')}% · 출처 {pctFor('sourceTrust')}% · 합의 {pctFor('aiConsensus')}% · 꾸준함 {pctFor('stability')}%
+          </span>
+        </summary>
+        <div className="space-y-4 border-t border-dashed border-[#DDD5C7] p-4 sm:p-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            {weightMeta.map((wm) => (
+              <div key={wm.key} className="space-y-1.5">
+                <div className="flex items-baseline justify-between gap-2 text-xs">
+                  <label htmlFor={`cat-slider-${wm.key}`} className="font-semibold text-[#1A1917]">
+                    {wm.label}
+                  </label>
+                  <span className="tabular-nums font-bold text-[#C84B2A]">
+                    {pctFor(wm.key)}%
+                  </span>
+                </div>
+                <input
+                  id={`cat-slider-${wm.key}`}
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={draftWeights[wm.key]}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    setDraftWeights((prev) => ({ ...prev, [wm.key]: v }));
+                    setActivePreset('custom');
+                  }}
+                  className="h-1.5 w-full cursor-pointer appearance-none bg-[#EBE4D7] accent-[#C84B2A]"
+                />
+                <p className="text-[11px] text-[#716B62]">{wm.hint}</p>
+              </div>
+            ))}
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleCustomWeightsSubmit}
+              className="bg-[#161513] px-4 py-2 text-xs font-semibold text-[#F5EFE6] transition-colors hover:bg-[#C84B2A] disabled:opacity-60"
+            >
+              직접 조절값으로 추천받기
+            </button>
+          </div>
+        </div>
+      </details>
+
+      {/* Custom Request Input Form */}
       <form onSubmit={handleSubmit} className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row">
           <input
@@ -129,7 +264,7 @@ export function CategoryRecommendBox({
             value={requestText}
             onChange={(e) => setRequestText(e.target.value)}
             maxLength={240}
-            placeholder="예: 해외에서도 검증되고 광고 편향이 적은 제품으로 골라줘"
+            placeholder="추가 요청사항 (선택) · 예: 민감성 피부라 순하고 무난한 제품으로 골라줘"
             className="min-w-0 flex-1 border border-[#C4B9A7] bg-white px-3.5 py-3 text-sm text-[#1A1917] placeholder:text-[#8E867B] focus:border-[#1A1917] focus:outline-none"
           />
           <button
@@ -148,7 +283,13 @@ export function CategoryRecommendBox({
               key={chip}
               type="button"
               disabled={loading}
-              onClick={() => void submitRecommendation(chip)}
+              onClick={() =>
+                void submitRecommendation({
+                  text: chip,
+                  presetId: activePreset,
+                  weights: draftWeights,
+                })
+              }
               className="border border-[#C4B9A7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#44403C] transition-colors hover:border-[#1A1917] hover:text-[#1A1917] disabled:opacity-50"
             >
               {chip}
@@ -248,7 +389,6 @@ export function CategoryRecommendBox({
             </div>
           </div>
 
-          {/* Iterative Follow-up Chips */}
           {result.followUpSuggestions.length > 0 && (
             <div className="space-y-2">
               <p className="text-[11px] font-semibold text-[#716B62]">
@@ -260,7 +400,13 @@ export function CategoryRecommendBox({
                     key={s}
                     type="button"
                     disabled={loading}
-                    onClick={() => void submitRecommendation(s)}
+                    onClick={() =>
+                      void submitRecommendation({
+                        text: s,
+                        presetId: activePreset,
+                        weights: draftWeights,
+                      })
+                    }
                     className="inline-flex items-center gap-1 border border-[#C84B2A]/40 bg-white px-3 py-1.5 text-xs font-medium text-[#9C371D] transition-colors hover:bg-[#FBF0EC] disabled:opacity-50"
                   >
                     <RefreshCw className="h-3 w-3 shrink-0" />

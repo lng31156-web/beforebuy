@@ -11,6 +11,7 @@ import {
 import { GenRankLink } from '@/components/beforebuy/GenRankLink';
 import { SaveCompareButton } from '@/components/beforebuy/CategoryActionButtons';
 import { CategoryRecommendBox } from '@/components/beforebuy/CategoryRecommendBox';
+import { DECISION_PRESETS, WEIGHT_META } from '@/lib/beforebuy-decision';
 import { DomainFavicon } from '@/components/DomainFavicon';
 import { readSessionKeys } from '@/lib/beforebuy-session';
 
@@ -115,6 +116,8 @@ export default async function CategoryDetailPage({
         categoryKey={cat.key}
         categoryLabel={cat.shortLabel}
         categoryNameKo={cat.nameKo}
+        presets={DECISION_PRESETS}
+        weightMeta={WEIGHT_META}
       />
 
       {/* 3-Country Top 10: Desktop table & Mobile vertical cards */}
