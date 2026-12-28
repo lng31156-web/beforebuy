@@ -55,6 +55,8 @@ export interface GenRankData {
   categoryNameKo?: string;
   matchedEntityName?: string;
   matchedEntityRank?: number | null;
+  entityWebsite?: string;
+  entityDescription?: string;
   questionSlug?: string;
   questionText?: string;
   snapshotCached?: boolean;

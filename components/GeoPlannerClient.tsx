@@ -14,6 +14,7 @@ import {
   Search,
   Sparkles,
 } from 'lucide-react';
+import type { BrandDeckBlueprint } from '@/lib/brand-deck-types';
 import { DEMO_PRESETS, PRODUCT_PRESETS } from '@/lib/presets';
 import { ALERT_CRIMSON, getCategoryTheme } from '@/lib/theme';
 import type {
@@ -31,6 +32,7 @@ import { CopyComparisonView } from './CopyComparisonView';
 import { EvidenceBadgeList } from './EvidenceBadgeList';
 import { LoadingProgress } from './LoadingProgress';
 import { PostCampaignKpiSection } from './PostCampaignKpiSection';
+import { PptStudioModal } from './PptStudioModal';
 import { ProductPlanView } from './ProductPlanView';
 import { ProofOfDataSection } from './ProofOfDataSection';
 import { ProRoadmapModal } from './ProRoadmapModal';
@@ -71,6 +73,8 @@ export function GeoPlannerClient() {
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [result, setResult] = useState<GEOPlanResponse | null>(null);
   const [cardNewsOpen, setCardNewsOpen] = useState(false);
+  const [pptStudioOpen, setPptStudioOpen] = useState(false);
+  const [brandDeck, setBrandDeck] = useState<BrandDeckBlueprint | null>(null);
   const [proModalOpen, setProModalOpen] = useState(false);
   const [apiModalOpen, setApiModalOpen] = useState(false);
 
@@ -235,6 +239,8 @@ export function GeoPlannerClient() {
     setErrorCode(null);
     setResult(null);
     setCardNewsOpen(false);
+    setPptStudioOpen(false);
+    setBrandDeck(null);
     setCatDropdownOpen(false);
     setBrandDropdownOpen(false);
   };
@@ -266,6 +272,8 @@ export function GeoPlannerClient() {
     clearStageTimers();
     setError(null);
     setErrorCode(null);
+    setBrandDeck(null);
+    setPptStudioOpen(false);
     setCatDropdownOpen(false);
     setBrandDropdownOpen(false);
     setIsLoading(true);
@@ -953,6 +961,8 @@ export function GeoPlannerClient() {
             <AssetStudioBar
               result={result}
               theme={activeTheme}
+              brandDeck={brandDeck}
+              onOpenPptStudio={() => setPptStudioOpen(true)}
               onOpenCardNews={() => setCardNewsOpen(true)}
               onOpenProModal={() => setProModalOpen(true)}
             />
@@ -1166,10 +1176,19 @@ export function GeoPlannerClient() {
 
       {result && (
         <>
+          <PptStudioModal
+            open={pptStudioOpen}
+            onClose={() => setPptStudioOpen(false)}
+            result={result}
+            geminiApiKey={geminiApiKey || undefined}
+            blueprint={brandDeck}
+            onBlueprintReady={setBrandDeck}
+          />
           <CardNewsModal
             open={cardNewsOpen}
             onClose={() => setCardNewsOpen(false)}
             result={result}
+            brandProfile={brandDeck?.profile}
           />
           <ProRoadmapModal
             open={proModalOpen}

@@ -7,18 +7,20 @@ import {
   FileDown,
   Film,
   Image as ImageIcon,
-  Loader2,
+  Sparkles,
 } from 'lucide-react';
+import type { BrandDeckBlueprint } from '@/lib/brand-deck-types';
 import { resolveBrandIdentity } from '@/lib/brand-identity';
 import { getCreativeProfile } from '@/lib/creative-presets';
 import { buildGeoPlanMarkdown } from '@/lib/export-markdown';
-import { downloadGeoPptx } from '@/lib/export-pptx';
 import type { CategoryTheme } from '@/lib/theme';
 import type { GEOPlanResponse } from '@/lib/types';
 
 interface AssetStudioBarProps {
   result: GEOPlanResponse;
   theme: CategoryTheme;
+  brandDeck?: BrandDeckBlueprint | null;
+  onOpenPptStudio: () => void;
   onOpenCardNews: () => void;
   onOpenProModal: () => void;
 }
@@ -26,30 +28,12 @@ interface AssetStudioBarProps {
 export function AssetStudioBar({
   result,
   theme,
+  brandDeck,
+  onOpenPptStudio,
   onOpenCardNews,
   onOpenProModal,
 }: AssetStudioBarProps) {
-  const [pptxBusy, setPptxBusy] = useState(false);
-  const [pptxDone, setPptxDone] = useState<string | null>(null);
-  const [pptxError, setPptxError] = useState<string | null>(null);
   const [mdCopied, setMdCopied] = useState(false);
-
-  const handleDownloadPptx = async () => {
-    setPptxBusy(true);
-    setPptxError(null);
-    setPptxDone(null);
-    try {
-      const fileName = await downloadGeoPptx(result);
-      setPptxDone(fileName);
-      window.setTimeout(() => setPptxDone(null), 3500);
-    } catch (err) {
-      setPptxError(
-        err instanceof Error ? err.message : 'PPT 생성 중 오류가 발생했습니다.'
-      );
-    } finally {
-      setPptxBusy(false);
-    }
-  };
 
   const handleCopyMarkdown = async () => {
     const md = buildGeoPlanMarkdown(result);
@@ -72,7 +56,8 @@ export function AssetStudioBar({
   };
 
   const creative = getCreativeProfile(result.meta.category);
-  const brand = resolveBrandIdentity(result);
+  const brand = resolveBrandIdentity(result, brandDeck?.profile);
+  const accentHex = brandDeck?.profile.palette.primary || theme.accent;
 
   return (
     <div
@@ -83,12 +68,12 @@ export function AssetStudioBar({
         <div className="flex items-center gap-3">
           <span
             className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-            style={{ backgroundColor: theme.accent }}
+            style={{ backgroundColor: accentHex }}
           />
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <p className="font-mono text-[10px] font-bold uppercase tracking-widest text-[#64748B]">
-                One-Click Ad Asset Studio
+                AI Brand Research &amp; Asset Studio
               </p>
               <span
                 id="creative-concept-badge"
@@ -98,13 +83,15 @@ export function AssetStudioBar({
                 }}
                 className="rounded-full px-2 py-0.5 font-mono text-[9.5px] font-extrabold tracking-wider"
               >
-                {brand.wordmark} · {creative.conceptLabel}
+                {brand.wordmark} · {brandDeck ? '리서치 반영됨' : creative.conceptLabel}
               </span>
             </div>
             <p className="mt-0.5 text-[13px] font-extrabold text-[#0B0F19]">
-              {result.mode === 'product'
-                ? '브랜드 철학·로고 반영 런칭 광고 시안 5종 · 카드뉴스 4장'
-                : '브랜드 철학·로고 반영 완성 광고 시안 5종 · 카드뉴스 4장'}
+              {brandDeck
+                ? `${brandDeck.profile.taglineKo} — 5종 무드 맞춤 PPT & 카드뉴스`
+                : result.mode === 'product'
+                  ? '기업 리서치 기반 런칭 광고 PPT 스튜디오 · 카드뉴스 4장'
+                  : '기업 리서치 기반 맞춤 광고 PPT 스튜디오 · 카드뉴스 4장'}
             </p>
           </div>
         </div>
@@ -113,25 +100,16 @@ export function AssetStudioBar({
           <button
             id="btn-download-pptx"
             type="button"
-            disabled={pptxBusy}
-            onClick={() => void handleDownloadPptx()}
+            onClick={onOpenPptStudio}
             style={{ backgroundColor: theme.accent }}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2.5 text-[11.5px] font-bold text-white shadow-sm transition-all duration-200 hover:-translate-y-[1px] hover:opacity-95 hover:shadow disabled:opacity-60 sm:px-4 sm:text-xs"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2.5 text-[11.5px] font-bold text-white shadow-sm transition-all duration-200 hover:-translate-y-[1px] hover:opacity-95 hover:shadow sm:px-4 sm:text-xs"
           >
-            {pptxBusy ? (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
-            ) : pptxDone ? (
-              <Check className="h-3.5 w-3.5 shrink-0" />
+            {brandDeck ? (
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
             ) : (
               <FileDown className="h-3.5 w-3.5 shrink-0" />
             )}
-            <span className="truncate">
-              {pptxBusy
-                ? '시안 생성 중...'
-                : pptxDone
-                  ? '다운로드 완료'
-                  : '완성 광고 PPT 다운로드 (.pptx)'}
-            </span>
+            <span className="truncate">맞춤 광고 PPT 스튜디오 (.pptx)</span>
           </button>
 
           <button
@@ -174,12 +152,6 @@ export function AssetStudioBar({
           </button>
         </div>
       </div>
-
-      {pptxError && (
-        <p className="mt-2.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-medium text-[#DC2626]">
-          PPT 생성 오류: {pptxError}
-        </p>
-      )}
     </div>
   );
 }

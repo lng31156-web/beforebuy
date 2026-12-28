@@ -11,6 +11,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
+import type { BrandResearchProfile } from '@/lib/brand-deck-types';
 import { type BrandIdentity, resolveBrandIdentity } from '@/lib/brand-identity';
 import {
   type CategoryCreativeProfile,
@@ -22,6 +23,7 @@ interface CardNewsModalProps {
   open: boolean;
   onClose: () => void;
   result: GEOPlanResponse;
+  brandProfile?: BrandResearchProfile;
 }
 
 type CardThemeMode = 'dark' | 'light';
@@ -120,17 +122,27 @@ function BrandLogoLockup({
     );
   }
 
-  // Custom brand monogram emblem
+  // Custom brand logo / monogram emblem
   return (
     <div style={{ transform: `scale(${scale})`, transformOrigin: 'left center' }} className="inline-flex items-center gap-3">
       <div
         style={{
+          backgroundColor: brand.logoDataUri ? '#FFFFFF' : 'transparent',
           borderColor: tone === 'light' ? accent : brand.brandPrimary,
           color: tone === 'light' ? accent : brand.brandPrimary,
         }}
-        className="flex h-[46px] w-[46px] items-center justify-center rounded-xl border-[2.5px] font-mono text-[18px] font-black"
+        className="flex h-[46px] w-[46px] items-center justify-center overflow-hidden rounded-xl border-[2.5px] font-mono text-[18px] font-black"
       >
-        {brand.monogram}
+        {brand.logoDataUri ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={brand.logoDataUri}
+            alt={brand.displayBrand}
+            className="h-full w-full object-contain p-1"
+          />
+        ) : (
+          brand.monogram
+        )}
       </div>
       <div className="leading-none">
         <div style={{ color: fg }} className="text-[24px] font-black tracking-[0.06em]">
@@ -1174,9 +1186,9 @@ function CardSlideCanvas(props: CardCanvasProps) {
   return <LifestyleAdCanvas {...props} />;
 }
 
-export function CardNewsModal({ open, onClose, result }: CardNewsModalProps) {
+export function CardNewsModal({ open, onClose, result, brandProfile }: CardNewsModalProps) {
   const profile = getCreativeProfile(result.meta.category);
-  const brand = resolveBrandIdentity(result);
+  const brand = resolveBrandIdentity(result, brandProfile);
   const [activeSlide, setActiveSlide] = useState(0);
   const [mode, setMode] = useState<CardThemeMode>(profile.defaultCardMode);
   const [exporting, setExporting] = useState(false);

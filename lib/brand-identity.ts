@@ -1,4 +1,8 @@
 import {
+  type BrandResearchProfile,
+  mixHex,
+} from './brand-deck-types';
+import {
   type CreativeVerticalId,
   formatCreativeCopy,
   getCreativeProfile,
@@ -12,6 +16,7 @@ export interface BrandIdentity {
   wordmark: string;
   parentLockup: string;
   monogram: string;
+  logoDataUri?: string;
   philosophyKo: string;
   philosophyEn: string;
   heritageBadge: string;
@@ -70,7 +75,10 @@ function ensureTuple3(items: string[], fallback: [string, string, string]): [str
   ];
 }
 
-export function resolveBrandIdentity(result: GEOPlanResponse): BrandIdentity {
+export function resolveBrandIdentity(
+  result: GEOPlanResponse,
+  brandProfile?: BrandResearchProfile
+): BrandIdentity {
   const isProduct = result.mode === 'product' && Boolean(result.productPlan);
   const productPlan = result.productPlan;
   const profile = getCreativeProfile(result.meta.category);
@@ -365,7 +373,16 @@ export function resolveBrandIdentity(result: GEOPlanResponse): BrandIdentity {
       en: 'CURATED STANDARD',
     },
   };
-  const pal = paletteMap[profile.id];
+  const pal = brandProfile
+    ? {
+        primary: brandProfile.palette.primary,
+        deep: brandProfile.palette.deep,
+        surface: brandProfile.palette.surface,
+        accent: brandProfile.palette.accent,
+        tint: mixHex(brandProfile.palette.primary, '#FFFFFF', 0.85),
+        en: brandProfile.taglineEn,
+      }
+    : paletteMap[profile.id];
   const heroCopyRaw = isProduct && productPlan
     ? productPlan.headline
     : primaryCopy?.geoOptimizedCopy ?? result.executiveSummary.headline;
@@ -393,9 +410,11 @@ export function resolveBrandIdentity(result: GEOPlanResponse): BrandIdentity {
       )
     : baseChips;
 
-  const philKo = isProduct && productPlan
-    ? `${productPlan.productConceptSheet.targetPersona.split(' ')[0]}을 위한 새로운 기준, ${shortBrand}`
-    : `${result.meta.category}의 새로운 기준, ${shortBrand}`;
+  const philKo =
+    brandProfile?.taglineKo ||
+    (isProduct && productPlan
+      ? `${productPlan.productConceptSheet.targetPersona.split(' ')[0]}을 위한 새로운 기준, ${shortBrand}`
+      : `${result.meta.category}의 새로운 선택, ${shortBrand}`);
 
   const shortenClean = (text: string, maxLen = 16): string => {
     const t = formatCreativeCopy(text || '').trim();
@@ -430,10 +449,11 @@ export function resolveBrandIdentity(result: GEOPlanResponse): BrandIdentity {
   return {
     brandKey: 'custom',
     verticalId: profile.id,
-    displayBrand: shortBrand,
-    wordmark: shortBrand.length > 14 ? shortBrand.slice(0, 14).toUpperCase() : shortBrand.toUpperCase(),
-    parentLockup: isProduct ? `NEW LAUNCH · ${result.meta.category}` : `${result.meta.category} · SIGNATURE`,
-    monogram: deriveMonogram(shortBrand),
+    displayBrand: brandProfile?.brandName || shortBrand,
+    wordmark: brandProfile?.wordmark || (shortBrand.length > 14 ? shortBrand.slice(0, 14).toUpperCase() : shortBrand.toUpperCase()),
+    parentLockup: brandProfile?.parentOrGroup || (isProduct ? `NEW LAUNCH · ${result.meta.category}` : `${result.meta.category} · SIGNATURE`),
+    monogram: deriveMonogram(brandProfile?.wordmark || shortBrand),
+    logoDataUri: brandProfile?.logoDataUri,
     philosophyKo: philKo,
     philosophyEn: pal.en,
     heritageBadge: heritageClean,
@@ -442,15 +462,17 @@ export function resolveBrandIdentity(result: GEOPlanResponse): BrandIdentity {
     brandSurface: pal.surface,
     brandAccent: pal.accent,
     brandTint: pal.tint,
-    adHeroHeadline: isProduct
-      ? `${shortBrand},\n드디어 공개합니다.`
-      : `${shortBrand},\n기준이 달라집니다.`,
-    adHeroSub: heroCopy,
+    adHeroHeadline: brandProfile?.taglineKo
+      ? `${brandProfile.taglineKo}\n${shortBrand}`
+      : isProduct
+        ? `${shortBrand},\n드디어 공개합니다.`
+        : `${shortBrand},\n이유 있는 선택.`,
+    adHeroSub: brandProfile?.brandPhilosophy || heroCopy,
     adHeroChips: baseChips,
     adProofTitle: isProduct
       ? `출시 전부터 완성된\n${shortBrand} 핵심 스펙`
-      : `선택을 확신하게 만드는\n${shortBrand} 4대 팩트`,
-    adProofBadge: isProduct ? 'LAUNCH SPECS' : 'VERIFIED FACTS',
+      : `${shortBrand}를 선택하는\n실측 핵심 근거`,
+    adProofBadge: isProduct ? 'LAUNCH SPECS' : 'VERIFIED DATA',
     adProofMetrics: [
       { label: '핵심 강점 01', value: shortenClean(baseChips[0], 16), note: contextNotes[0] },
       { label: '핵심 강점 02', value: shortenClean(baseChips[1], 16), note: contextNotes[1] },

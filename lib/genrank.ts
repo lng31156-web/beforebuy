@@ -98,6 +98,8 @@ interface GenRankEntityOverviewResponse {
     id: string;
     slug?: string;
     name: string;
+    website?: string | null;
+    description?: string | null;
     categories?: Array<{
       key: string;
       name_ko: string;
@@ -1307,6 +1309,8 @@ export async function fetchGenRankFromApi(
     categoryNameKo,
     matchedEntityName: matchedEntity?.name,
     matchedEntityRank: myRow?.rank ?? null,
+    entityWebsite: entityOverview?.entity?.website || matchedEntity?.website || undefined,
+    entityDescription: entityOverview?.entity?.description || undefined,
     questionSlug: selectedQuestion?.slug,
     questionText: selectedQuestion?.text,
     snapshotCached: false,
